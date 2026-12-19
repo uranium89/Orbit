@@ -24,7 +24,7 @@ function secretValues(): string[] {
   return secrets;
 }
 
-async function executeClaim(store: OrbitStore, adapter: AgentAdapter, run: ClaimedRun, workerId: string, timeoutMs: number): Promise<void> {
+async function executeClaim(store: OrbitStore, adapter: AgentAdapter, run: ClaimedRun, workerId: string, timeoutMs: number, leaseSeconds: number): Promise<void> {
   const workspace = await mkdtemp(resolve(tmpdir(), 'orbit-run-'));
   const secrets = secretValues();
   try {
@@ -32,7 +32,7 @@ async function executeClaim(store: OrbitStore, adapter: AgentAdapter, run: Claim
     await git(['checkout', '-b', run.branchName], workspace);
     await git(['config', 'user.email', 'orbit-agent@localhost'], workspace);
     await git(['config', 'user.name', 'Orbit agent'], workspace);
-    await store.renewLease(run.id, workerId);
+    await store.renewLease(run.id, workerId, leaseSeconds);
     const result = await executeAgent(adapter, {
       cwd: workspace,
       prompt: JSON.stringify({ title: run.storyTitle, refinedStory: run.refinedStory }),
@@ -51,7 +51,7 @@ async function executeClaim(store: OrbitStore, adapter: AgentAdapter, run: Claim
     const config = parseOrbitConfig(await readFile(resolve(workspace, '.orbit.yml'), 'utf8'));
     const gates: (QualityGate & { output: string })[] = [];
     for (const gate of config.gates) {
-      await store.renewLease(run.id, workerId);
+      await store.renewLease(run.id, workerId, leaseSeconds);
       const result = await runGate(gate.command, workspace, gate.timeoutMs);
       const output = redactText(result.output, secrets);
       gates.push({ id: gate.id, status: result.code === 0 ? 'passed' : 'failed', output });
@@ -90,17 +90,35 @@ async function executeClaim(store: OrbitStore, adapter: AgentAdapter, run: Claim
   }
 }
 
-export async function runWorkerOnce(store: OrbitStore, adapter: AgentAdapter, workerId: string, timeoutMs = 120_000): Promise<boolean> {
-  const run = await store.claimRun(workerId);
+export async function runWorkerOnce(store: OrbitStore, adapter: AgentAdapter, workerId: string, timeoutMs = 120_000, leaseSeconds = 120): Promise<boolean> {
+  const run = await store.claimRun(workerId, leaseSeconds);
   if (!run) return false;
   const secrets = secretValues();
   await store.appendEvent(run.id, 'run.started', { attempt: run.attempt, worker: 'isolated-worker' });
+  // Heartbeat the lease while the agent and gates run, so a slow but live worker
+  // is not mistaken for a lost one. A lost lease is detected by the next CAS write.
+  let renewing = false;
+  const heartbeat = setInterval(() => {
+    if (renewing) return;
+    renewing = true;
+    store.renewLease(run.id, workerId, leaseSeconds)
+      .catch(() => false)
+      .finally(() => { renewing = false; });
+  }, Math.max(1_000, Math.floor((leaseSeconds * 1_000) / 3)));
+  heartbeat.unref();
   try {
-    await executeClaim(store, adapter, run, workerId, timeoutMs);
+    await executeClaim(store, adapter, run, workerId, timeoutMs, leaseSeconds);
   } catch (error) {
     const message = redactText(error instanceof Error ? error.message : 'Worker failed', secrets);
-    const status = await store.retryRun(run.id, workerId, message);
-    await store.appendEvent(run.id, status === 'QUEUED' ? 'run.retry' : 'run.failed', { message, attempt: run.attempt });
+    try {
+      const status = await store.retryRun(run.id, workerId, message);
+      await store.appendEvent(run.id, status === 'QUEUED' ? 'run.retry' : 'run.failed', { message, attempt: run.attempt });
+    } catch (retryError) {
+      // The lease was already lost/reaped; the reaper owns the audit for that path.
+      if (!(retryError instanceof Error && retryError.message === 'RUN_LEASE_LOST')) throw retryError;
+    }
+  } finally {
+    clearInterval(heartbeat);
   }
   return true;
 }

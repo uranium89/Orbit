@@ -64,6 +64,7 @@ Compose reads `.env` automatically. Missing required values fail interpolation b
 | `ORBIT_AGENT_MODE` | no | `fake` | Existing adapter selector; agent execution is outside this foundation |
 | `ORBIT_POLL_INTERVAL_MS` | no | `250` | Worker queue poll interval, 50–60000 ms |
 | `ORBIT_RUN_TIMEOUT_MS` | no | `120000` | Worker agent timeout, 1000–600000 ms |
+| `ORBIT_LEASE_SECONDS` | no | `120` | Worker run lease duration (heartbeat renews it), 5–3600 s |
 | `ORBIT_WORKER_HEALTH_PORT` | no | `3001` | Internal worker health port |
 | `COOKIE_SECURE` | no | `false` | Set to `true` only when serving over HTTPS |
 
@@ -90,6 +91,12 @@ gates:
 ```
 
 The contract is strict: 1–10 gates, at most 64 KiB, bounded YAML aliases, and no unknown keys. `GET /api/projects/{projectId}/config` returns the validated configuration from the project's default branch (`400 ORBIT_CONFIG_INVALID` or `ORBIT_CONFIG_TOO_LARGE`, `404 ORBIT_CONFIG_NOT_FOUND`). `safeParseOrbitConfig` exposes structured errors for non-throwing boundaries, and the worker uses the same parser before running gates.
+
+## Run lifecycle, dispatch and retries
+
+A run is a persisted record with an explicit state machine (`packages/core/src/run-state.ts`): `QUEUED -> RUNNING -> TESTING -> AWAITING_APPROVAL -> MERGING -> MERGED`, with `FAILED` reachable from every non-terminal state and no edges out of `MERGED` or `FAILED`. `RUNNING`/`TESTING` may return to `QUEUED` for a retry. Every status write is a compare-and-swap on the expected status (and lease owner for worker writes) in the same transaction as an append-only `run_transitions` row recording the cause, actor type/id, attempt and bounded detail. `GET /api/runs/{runId}/transitions` exposes that history through the same membership authorization as the other run routes.
+
+Dispatch is idempotent per `(project, Idempotency-Key)`: concurrent duplicates block on the unique constraint and then return the winning run instead of creating another execution. Workers lease queued runs with `FOR UPDATE SKIP LOCKED`; the lease is renewed by a heartbeat while the agent and gates execute. A run whose worker disappears is reaped after the lease expires: it returns to `QUEUED` while `attempt < maxAttempts`, otherwise it becomes terminal `FAILED` with `LEASE_EXPIRED`. The retry ceiling is the per-run `max_attempts` column (default `2`, i.e. one retry), shared by the worker failure path and the reaper. Merge stays fail closed: `beginMerge` re-checks membership, passed gates, independent review and the recorded human approval before `AWAITING_APPROVAL -> MERGING`.
 
 ## Migrations
 

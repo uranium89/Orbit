@@ -40,6 +40,8 @@ await new Promise<void>((resolve, reject) => {
 });
 
 let running = true;
+const REAP_INTERVAL_MS = 5_000;
+let lastReapAt = 0;
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, () => {
     running = false;
@@ -49,7 +51,12 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
 
 while (running) {
   try {
-    const claimed = await runWorkerOnce(store, adapter, workerId, config.runTimeoutMs);
+    if (Date.now() - lastReapAt >= REAP_INTERVAL_MS) {
+      lastReapAt = Date.now();
+      const reaped = await store.reapExpiredRuns();
+      for (const transition of reaped) console.log(JSON.stringify({ level: 'warn', message: 'Reaped expired run lease', ...transition }));
+    }
+    const claimed = await runWorkerOnce(store, adapter, workerId, config.runTimeoutMs, config.leaseSeconds);
     if (!claimed) await new Promise((resolve) => setTimeout(resolve, config.pollIntervalMs));
   } catch (error) {
     console.error(JSON.stringify({ level: 'error', message: error instanceof Error ? error.message : 'Worker iteration failed' }));

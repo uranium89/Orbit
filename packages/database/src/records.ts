@@ -1,4 +1,4 @@
-import type { EvidenceDto, ProjectDto, QualityGateDto, RunDto, RunEventDto, StoryDto, UserDto } from '@orbit/contracts';
+import type { EvidenceDto, ProjectDto, QualityGateDto, RunDto, RunEventDto, RunStatus, RunTransitionDto, StoryDto, UserDto } from '@orbit/contracts';
 
 export interface UserRecord extends UserDto {
   passwordHash: string;
@@ -27,6 +27,11 @@ export interface ClaimedRun extends RunRecord {
 
 export interface EvidenceRecord extends EvidenceDto {
   run: RunRecord;
+}
+
+export interface RunTransitionRecord extends RunTransitionDto {
+  id: number;
+  runId: string;
 }
 
 export function userDto(row: Record<string, unknown>): UserRecord {
@@ -109,4 +114,19 @@ export function eventDto(row: Record<string, unknown>): RunEventDto {
 
 export function gateDto(row: Record<string, unknown>): QualityGateDto {
   return { id: String(row.id), status: row.status as QualityGateDto['status'], output: String(row.output) };
+}
+
+export function runTransitionDto(row: Record<string, unknown>): RunTransitionRecord {
+  return {
+    id: Number(row.id),
+    runId: String(row.run_id),
+    fromStatus: row.from_status === null ? null : row.from_status as RunStatus,
+    toStatus: row.to_status as RunStatus,
+    cause: String(row.cause),
+    actorType: row.actor_type as RunTransitionDto['actorType'],
+    actorId: String(row.actor_id),
+    attempt: Number(row.attempt),
+    detail: row.detail as Record<string, unknown>,
+    createdAt: new Date(String(row.created_at)).toISOString(),
+  };
 }

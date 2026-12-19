@@ -176,7 +176,7 @@ export async function createApp(options: { config: AppConfig; logger: boolean; l
   app.post('/api/stories/:storyId/runs', { preHandler: [authenticate, authorizeResource] }, async (request, reply) => {
     const story = request.orbitStory!;
     const idempotencyKey = parse(idempotencyKeySchema, request.headers['idempotency-key']);
-    const result = await store.createRun({ id: randomUUID(), projectId: story.projectId, storyId: story.id, idempotencyKey });
+    const result = await store.createRun({ id: randomUUID(), projectId: story.projectId, storyId: story.id, idempotencyKey, actor: { type: 'user', id: request.orbitUser.id } });
     if (result.created) await store.appendEvent(result.run.id, 'run.queued', { storyTitle: story.title });
     return reply.status(result.created ? 201 : 200).send({ run: publicRun(result.run), idempotentReplay: !result.created });
   });
@@ -227,6 +227,10 @@ export async function createApp(options: { config: AppConfig; logger: boolean; l
     return { events: await store.listEvents(runId, query.after, query.limit) };
   });
 
+  app.get('/api/runs/:runId/transitions', { preHandler: [authenticate, authorizeResource] }, async (request) => ({
+    transitions: await store.listTransitions(request.orbitRun!.id),
+  }));
+
   app.get('/api/runs/:runId/evidence', { preHandler: [authenticate, authorizeResource] }, async (request, reply) => {
     const evidence = await store.getEvidence(request.orbitRun!.id);
     if (!evidence) return reply.status(404).send({ error: { code: 'NOT_FOUND', message: 'Resource not found.' } });
@@ -250,11 +254,11 @@ export async function createApp(options: { config: AppConfig; logger: boolean; l
     await store.appendEvent(runId, 'merge.started', { commitSha });
     try {
       const mergedCommitSha = await mergeApprovedCommit(project.repositoryPath, run);
-      await store.finishMerge(runId, mergedCommitSha);
+      await store.finishMerge(runId, mergedCommitSha, { type: 'user', id: request.orbitUser.id });
       await store.appendEvent(runId, 'merge.completed', { commitSha, mergedCommitSha });
       return { run: publicRun({ ...run, status: 'MERGED', mergedCommitSha }) };
     } catch (error) {
-      await store.failMerge(runId, error instanceof Error ? error.message : 'Merge failed');
+      await store.failMerge(runId, error instanceof Error ? error.message : 'Merge failed', { type: 'user', id: request.orbitUser.id });
       await store.appendEvent(runId, 'merge.failed', { message: 'The approved commit could not be merged. Reload the run.' });
       throw error;
     }

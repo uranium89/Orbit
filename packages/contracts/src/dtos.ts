@@ -112,6 +112,18 @@ export interface RunEventDto {
   createdAt: string;
 }
 
+/** One audited run status change: who or what moved the run, and why. */
+export interface RunTransitionDto {
+  fromStatus: RunStatus | null;
+  toStatus: RunStatus;
+  cause: string;
+  actorType: 'user' | 'worker' | 'system';
+  actorId: string;
+  attempt: number;
+  detail: Record<string, unknown>;
+  createdAt: string;
+}
+
 export interface EvidenceDto {
   run: RunDto;
   gates: QualityGateDto[];

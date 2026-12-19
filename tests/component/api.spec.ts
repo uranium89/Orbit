@@ -14,7 +14,7 @@ describe('API and PostgreSQL component boundary', () => {
   it('records versioned migrations and applies them idempotently', async () => {
     await stack.app.store.migrate();
     const migrations = await stack.app.store.pool.query('SELECT name FROM schema_migrations ORDER BY name');
-    expect(migrations.rows.map((row) => row.name)).toEqual(['001_initial.sql', '002_project_members.sql']);
+    expect(migrations.rows.map((row) => row.name)).toEqual(['001_initial.sql', '002_project_members.sql', '003_run_transitions.sql']);
   });
 
   it('checks readiness and rejects unauthenticated project reads', async () => {
