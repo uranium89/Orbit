@@ -1,4 +1,3 @@
-export const schemaSql = `
 CREATE TABLE IF NOT EXISTS users (
   id uuid PRIMARY KEY,
   email text NOT NULL UNIQUE,
@@ -90,4 +89,3 @@ CREATE TABLE IF NOT EXISTS run_evidence (
   diff_stat text NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now()
 );
-`;

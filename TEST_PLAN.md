@@ -1,38 +1,42 @@
-# Orbit vertical-slice test plan
+# Orbit issue #1 test plan
 
 ## Scope
 
-The first release must prove this flow on a Linux Docker Compose host: local login → create project and refined story → dispatch a `fa` run → isolated execution and streamed events → quality gates and diff evidence → human approval → merge/push. Agent-generated code and configuration are untrusted.
+This plan covers the deployable TypeScript workspace and local Linux Docker Compose foundation: validated configuration, versioned PostgreSQL migrations, container health, and setup documentation. Product workflows and agent execution are explicitly outside this issue; their existing tests must remain unchanged and green.
 
-Thresholds: unit suite ≤ 10 seconds; smoke suite ≤ 60 seconds; overall statement coverage ≥ 80%; run-policy and run-state core coverage ≥ 90%; core mutation score ≥ 80%; local API p95 < 300 ms and error rate < 1% for the documented read-only load scenario.
+Thresholds: unit suite ≤ 10 seconds; Compose smoke suite ≤ 60 seconds after images are built. Smoke evidence must include the real HTTP status and JSON body from `GET /health/ready`.
 
 | # | Type | Status | Command or artifact | Reason |
 | --- | --- | --- | --- | --- |
-| 1 | Unit tests | run | `npm run test:unit` | Domain policy, validation, JSONL parsing, redaction, and retry logic are new executable logic. |
-| 2 | Component tests | run | `npm run test:component` | API, persistence, queue, and agent-runner boundaries require faked-edge component tests. |
-| 3 | Functional tests | run | `npm run test:functional` | The vertical slice crosses API, database, worker, repository, and merge boundaries. |
-| 4 | Contract tests | run | `npm run test:contract` | Public REST/OpenAPI DTOs, `.orbit.yml`, and the `fa` JSONL adapter are external contracts. |
-| 5 | Acceptance tests | run | `npm run test:acceptance` | The stakeholder-approved login-to-merge flow has explicit business acceptance criteria. |
-| 6 | Regression tests | covered | `npm run test:unit` | The initial commit has no bug history; merge-safety and state-transition tests form the initial permanent regression suite. |
-| 7 | Smoke tests | run | `npm run test:smoke` | Compose boot, health, database connectivity, login, and project creation need a deployment go/no-go check. |
-| 8 | Fuzz tests | run | `npm run test:fuzz` | `.orbit.yml`, request DTOs, and untrusted `fa` JSONL records are parser boundaries; seed corpus and 5-second time boxes are required. |
-| 9 | Property-based tests | run | `npm run test:property` | Run transitions, retry ceilings, redaction, and JSONL framing have invariants beyond examples. |
-| 10 | Mutation tests | run | `npm run test:mutation` | Merge authorization and run-state errors have a high correctness cost; target ≥ 80% on scoped core modules. |
-| 11 | Formal verification | covered | `npm run test:property` and `docs/RUN_STATE_MACHINE.md` | No formal-tool dependency is justified for the first slice; exhaustive finite-state transition tests are the recorded alternative. |
-| 12 | Static analysis | run | `npm run typecheck` | All application code is strict TypeScript; new high-severity type errors must fail CI. |
-| 13 | Lint tests | run | `npm run lint && npm run format:check` | Source, configuration, and documentation are added and must have deterministic style checks. |
-| 14 | Coverage tests | run | `npm run test:coverage` | Enforce ≥ 80% overall and ≥ 90% on core run policy/state modules; retain lcov and HTML reports. |
-| 15 | Performance tests | run | `npm run test:performance` | The API has a 30-user target; verify the documented local read scenario at p95 < 300 ms and errors < 1%. |
-| 16 | Benchmark tests | skip | none | No separate micro-hot-path or stored benchmark baseline exists; service-level SLO coverage is row 15. |
-| 17 | Usability tests | run | `npm run test:a11y` and `docs/USABILITY.md` | Onboarding, dispatch, and approval are critical human tasks; run automated accessibility checks and provide the moderated-test script for customer sessions. |
-| 18 | UI/UX tests | run | `npm run test:ui` | Exercise Chromium desktop/mobile flows, key states, keyboard operation, visual snapshots, and a Nielsen checklist. |
-| 19 | Penetration tests | run | `npm run test:security && npm audit --audit-level=high` | Local authentication, project authorization, untrusted repository content, secrets, and network services require OWASP-focused tests on our own environment. |
-| 20 | Threat modeling | run | `test -f THREAT_MODEL.md && npm run test:security` | Docker control, credentials, Git, LLM APIs, and generated commands create sensitive trust boundaries; every threat needs a test link or accepted residual risk. |
+| 1 | Unit tests | run | `npm run test:unit` | Environment validation is new logic and the existing merge-policy/domain tests are permanent safety regressions. |
+| 2 | Component tests | run | `npm run test:component` | Exercise migrations and API readiness against a real PostgreSQL testcontainer. |
+| 3 | Functional tests | skip | none | Login-to-merge and other product workflows are outside issue #1. |
+| 4 | Contract tests | run | `npm run test:contract` | Preserve the existing unauthenticated liveness and OpenAPI contracts. |
+| 5 | Acceptance tests | run | `npm run test:smoke` | The issue's deployment acceptance scenario is a clean Compose boot with healthy PostgreSQL, API, worker, and web services. |
+| 6 | Regression tests | covered | `npm run test:unit` and `npm run test:contract` | Existing merge-policy and liveness tests pin behavior that this foundation change must not break. |
+| 7 | Smoke tests | run | `npm run test:smoke` | Check Compose health states, web response, liveness, and the real database-backed readiness response. |
+| 8 | Fuzz tests | skip | `tests/unit/config.spec.ts` | Configuration has discrete missing/malformed cases, not a new parser or seed-corpus fuzzing surface. |
+| 9 | Property-based tests | skip | none | No algorithmic invariant or state machine changes; fixed valid/invalid configuration examples cover the boundary. |
+| 10 | Mutation tests | skip | `npm run test:unit` | Merge authorization and run-state implementation are untouched; no new high-risk algorithm warrants a mutation run. |
+| 11 | Formal verification | skip | none | No critical algorithm or state machine is introduced. |
+| 12 | Static analysis | run | `npm run typecheck` | All application and test TypeScript, including TSX, must remain strict. |
+| 13 | Lint tests | skip | none | The existing repository has no ESLint configuration; no new lint rule is part of this deployment fix. |
+| 14 | Coverage tests | skip | `npm run test:unit` | No coverage thresholds are configured and issue #1 changes infrastructure wiring rather than core domain coverage. |
+| 15 | Performance tests | skip | none | No performance-sensitive code or service SLO changes; smoke only has a startup deadline. |
+| 16 | Benchmark tests | skip | none | No hot path or stored benchmark baseline is affected. |
+| 17 | Usability tests | skip | `README.md` | Product onboarding is excluded; setup usability is checked by executing the documented commands. |
+| 18 | UI/UX tests | skip | `npm run build -w @orbit/web` | Only the minimal web bootstrap is added; product UI behavior and visual design are outside this issue. |
+| 19 | Penetration tests | run | `npm run test:unit && npm audit --audit-level=high` | Test fail-closed credentials/configuration and audit the locked dependency graph; no remote target is involved. |
+| 20 | Threat modeling | run | README security boundaries; `git diff --check` and secret/diff inspection | Env interpolation, database credentials, container users, published ports, and migration input are the new trust boundaries. |
 
-## Contract-first check
+## Contract-first checks
 
-`npx vitest run tests/contract/liveness.spec.ts` must fail before `apps/api/src/app.ts` exists. It pins the public unauthenticated liveness contract without requiring a database. The existing `npx vitest run tests/domain/run-policy.spec.ts` remains the central safety regression: passed automated gates and independent agent review do not permit a merge without explicit human approval.
+Before implementation:
+
+- `npx vitest run tests/unit/config.spec.ts` must fail because raw Zod errors do not name environment variables and the worker health port does not exist.
+- `test -f compose.yaml && test -f packages/database/migrations/001_initial.sql && test -f scripts/smoke.mjs && test -f README.md` must fail because the deployment artifacts are absent.
+- The existing `npm run typecheck` failure caused by missing DOM types is recorded in Recon and must be resolved as part of making the web bootstrap buildable.
 
 ## Real-artifact evidence
 
-Verification must include a running Compose deployment, an HTTP health response, and a browser-driven vertical slice using the deterministic fake agent. A separate adapter contract must invoke real `fa --mode json`/`--mode rpc` argument construction without requiring paid model calls; live model execution is an explicitly credentialed follow-up check, not a fabricated result.
+Run `docker compose up --build -d`, inspect `docker compose ps`, then run `npm run test:smoke`. Record the actual readiness HTTP status/body and service health. Stop the stack with `docker compose down` after evidence is captured; use `docker compose down -v` only when intentionally deleting the local database and repository volumes.

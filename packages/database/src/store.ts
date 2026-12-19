@@ -1,9 +1,9 @@
+import { readdir, readFile } from 'node:fs/promises';
 import { canMerge, type QualityGate } from '@orbit/core';
 import type { RunStatus, StoryDto } from '@orbit/contracts';
 import { Pool, type PoolClient, type QueryResultRow } from 'pg';
 
 import { claimedRunDto, eventDto, gateDto, projectDto, runDto, storyDto, userDto, type ClaimedRun, type EvidenceRecord, type ProjectRecord, type RunRecord, type UserRecord } from './records.ts';
-import { schemaSql } from './schema.ts';
 import type { RunEventDto, StoryDto as PublicStoryDto } from '@orbit/contracts';
 
 export class OrbitStore {
@@ -25,7 +25,26 @@ export class OrbitStore {
     const client = await this.pool.connect();
     try {
       await client.query('SELECT pg_advisory_lock(724196)');
-      await client.query(schemaSql);
+      await client.query(`CREATE TABLE IF NOT EXISTS schema_migrations (
+        name text PRIMARY KEY,
+        applied_at timestamptz NOT NULL DEFAULT now()
+      )`);
+      const migrationsDirectory = new URL('../migrations/', import.meta.url);
+      const names = (await readdir(migrationsDirectory)).filter((name) => name.endsWith('.sql')).sort();
+      for (const name of names) {
+        const applied = await client.query('SELECT 1 FROM schema_migrations WHERE name = $1', [name]);
+        if (applied.rows[0]) continue;
+        const sql = await readFile(new URL(name, migrationsDirectory), 'utf8');
+        await client.query('BEGIN');
+        try {
+          await client.query(sql);
+          await client.query('INSERT INTO schema_migrations (name) VALUES ($1)', [name]);
+          await client.query('COMMIT');
+        } catch (error) {
+          await client.query('ROLLBACK');
+          throw error;
+        }
+      }
     } finally {
       await client.query('SELECT pg_advisory_unlock(724196)').catch(() => undefined);
       client.release();

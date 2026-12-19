@@ -8,6 +8,12 @@ beforeAll(async () => { stack = await startTestStack(); }, 60_000);
 afterAll(async () => { await stack?.close(); });
 
 describe('API and PostgreSQL component boundary', () => {
+  it('records versioned migrations and applies them idempotently', async () => {
+    await stack.app.store.migrate();
+    const migrations = await stack.app.store.pool.query('SELECT name FROM schema_migrations ORDER BY name');
+    expect(migrations.rows.map((row) => row.name)).toEqual(['001_initial.sql']);
+  });
+
   it('checks readiness and rejects unauthenticated project reads', async () => {
     const ready = await stack.app.inject({ method: 'GET', url: '/health/ready' });
     expect(ready.statusCode).toBe(200);
