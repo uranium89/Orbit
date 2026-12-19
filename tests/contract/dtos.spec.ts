@@ -18,7 +18,8 @@ const story = {
   title: 'Deliver a testable change',
   description: 'Create a small deterministic implementation with executable evidence.',
   acceptanceCriteria: 'Tests pass and a human can inspect the exact diff.',
-  refinedStory: 'Deliver a testable change\n\nCreate a small deterministic implementation with executable evidence.\n\nAcceptance criteria\nTests pass and a human can inspect the exact diff.',
+  refinedStory:
+    'Deliver a testable change\n\nCreate a small deterministic implementation with executable evidence.\n\nAcceptance criteria\nTests pass and a human can inspect the exact diff.',
   createdAt: '2025-01-02T03:05:06.000Z',
 };
 
@@ -28,7 +29,11 @@ describe('public REST DTO contract', () => {
     expect(projectListResponseSchema.parse({ projects: [project] })).toEqual({ projects: [project] });
     expect(storyResponseSchema.parse({ story })).toEqual({ story });
     expect(storyListResponseSchema.parse({ stories: [story] })).toEqual({ stories: [story] });
-    expect(apiErrorSchema.parse({ error: { code: 'VALIDATION_ERROR', message: 'Check the submitted fields.', details: [{ path: ['name'], message: 'Too short' }] } })).toBeTruthy();
+    expect(
+      apiErrorSchema.parse({
+        error: { code: 'VALIDATION_ERROR', message: 'Check the submitted fields.', details: [{ path: ['name'], message: 'Too short' }] },
+      }),
+    ).toBeTruthy();
   });
 
   it.each([

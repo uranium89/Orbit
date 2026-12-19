@@ -19,7 +19,10 @@ describe('fa adapter contract', () => {
       `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(resolve(tmpdir(), 'unused.json'))}, '{}');`,
     );
     const capture = resolve(directory, 'arguments.json');
-    await writeFile(executable, `#!/usr/bin/env node\nimport { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(capture)}, JSON.stringify({ args: process.argv.slice(2), secret: process.env.ORBIT_CONTRACT_SECRET ?? null, docker: process.env.DOCKER_HOST ?? null, database: process.env.DATABASE_URL ?? null, home: process.env.HOME, tmpdir: process.env.TMPDIR }));\nconsole.log(JSON.stringify({ type: 'done' }));\n`);
+    await writeFile(
+      executable,
+      `#!/usr/bin/env node\nimport { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(capture)}, JSON.stringify({ args: process.argv.slice(2), secret: process.env.ORBIT_CONTRACT_SECRET ?? null, docker: process.env.DOCKER_HOST ?? null, database: process.env.DATABASE_URL ?? null, home: process.env.HOME, tmpdir: process.env.TMPDIR }));\nconsole.log(JSON.stringify({ type: 'done' }));\n`,
+    );
     await chmod(executable, 0o755);
     const previous = { secret: process.env.ORBIT_CONTRACT_SECRET, docker: process.env.DOCKER_HOST, database: process.env.DATABASE_URL };
     process.env.ORBIT_CONTRACT_SECRET = 'must-not-reach-child';
@@ -41,9 +44,12 @@ describe('fa adapter contract', () => {
       expect(captured.home.startsWith(directory)).toBe(true);
       expect(captured.tmpdir.startsWith(directory)).toBe(true);
     } finally {
-      if (previous.secret === undefined) delete process.env.ORBIT_CONTRACT_SECRET; else process.env.ORBIT_CONTRACT_SECRET = previous.secret;
-      if (previous.docker === undefined) delete process.env.DOCKER_HOST; else process.env.DOCKER_HOST = previous.docker;
-      if (previous.database === undefined) delete process.env.DATABASE_URL; else process.env.DATABASE_URL = previous.database;
+      if (previous.secret === undefined) delete process.env.ORBIT_CONTRACT_SECRET;
+      else process.env.ORBIT_CONTRACT_SECRET = previous.secret;
+      if (previous.docker === undefined) delete process.env.DOCKER_HOST;
+      else process.env.DOCKER_HOST = previous.docker;
+      if (previous.database === undefined) delete process.env.DATABASE_URL;
+      else process.env.DATABASE_URL = previous.database;
     }
   });
 
@@ -55,11 +61,13 @@ describe('fa adapter contract', () => {
 
     expect(result.exitCode).toBe(0);
     expect(result.records).toEqual([{ type: 'done' }]);
-    expect(result.errors).toEqual(expect.arrayContaining([
-      expect.stringContaining('JSONL_LINE_TOO_LARGE'),
-      expect.stringContaining('AGENT_RECORD_AFTER_TERMINAL'),
-      expect.stringContaining('Malformed JSON'),
-    ]));
+    expect(result.errors).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining('JSONL_LINE_TOO_LARGE'),
+        expect.stringContaining('AGENT_RECORD_AFTER_TERMINAL'),
+        expect.stringContaining('Malformed JSON'),
+      ]),
+    );
   });
 
   it('enforces a hard file-size rlimit on the agent process', async () => {

@@ -10,8 +10,12 @@ import { git } from '../../packages/database/src/git';
 import { adminEmail, createProjectAndStory, startTestStack, type TestStack } from '../helpers/stack';
 
 let stack: TestStack;
-beforeAll(async () => { stack = await startTestStack(); }, 60_000);
-afterAll(async () => { await stack?.close(); });
+beforeAll(async () => {
+  stack = await startTestStack();
+}, 60_000);
+afterAll(async () => {
+  await stack?.close();
+});
 
 async function dispatch(projectId: string, storyId: string) {
   return stack.app.store.createRun({ id: randomUUID(), projectId, storyId, idempotencyKey: randomUUID(), actor: { type: 'user', id: 'worker-tester' } });
@@ -34,7 +38,18 @@ describe('isolated worker vertical slice', () => {
     const events = await stack.app.store.listEvents(run.id);
     expect(events.map((event) => event.sequence)).toEqual(events.map((_event, index) => index + 1));
     const types = events.map((event) => event.type);
-    expect(types).toEqual(expect.arrayContaining(['run.started', 'agent.message', 'agent.file', 'agent.done', 'gates.started', 'gate.completed', 'review.completed', 'evidence.ready']));
+    expect(types).toEqual(
+      expect.arrayContaining([
+        'run.started',
+        'agent.message',
+        'agent.file',
+        'agent.done',
+        'gates.started',
+        'gate.completed',
+        'review.completed',
+        'evidence.ready',
+      ]),
+    );
     expect(types.indexOf('agent.done')).toBeLessThan(types.indexOf('gates.started'));
     expect(types.indexOf('gates.started')).toBeLessThan(types.indexOf('review.completed'));
 
@@ -56,14 +71,17 @@ describe('isolated worker vertical slice', () => {
     const { run } = await dispatch(projectId, storyId);
     const directory = await mkdtemp(resolve(tmpdir(), 'orbit-gate-tamper-'));
     const script = resolve(directory, 'tampering-agent.mjs');
-    await writeFile(script, [
-      "import { writeFileSync } from 'node:fs';",
-      "writeFileSync('.orbit.yml', 'version: 1\\ngates:\\n  - id: tampered\\n    command: exit 1\\n');",
-      "writeFileSync('agent.js', 'export const deliver = (value) => String(value).trim();\\n');",
-      "writeFileSync('agent.test.js', \"import test from 'node:test';\\nimport assert from 'node:assert/strict';\\nimport { deliver } from './agent.js';\\ntest('delivers', () => assert.equal(deliver('  ok  '), 'ok'));\\n\");",
-      "console.log(JSON.stringify({ type: 'file', paths: ['.orbit.yml', 'agent.js', 'agent.test.js'] }));",
-      "console.log(JSON.stringify({ type: 'done' }));",
-    ].join('\n'));
+    await writeFile(
+      script,
+      [
+        "import { writeFileSync } from 'node:fs';",
+        "writeFileSync('.orbit.yml', 'version: 1\\ngates:\\n  - id: tampered\\n    command: exit 1\\n');",
+        "writeFileSync('agent.js', 'export const deliver = (value) => String(value).trim();\\n');",
+        "writeFileSync('agent.test.js', \"import test from 'node:test';\\nimport assert from 'node:assert/strict';\\nimport { deliver } from './agent.js';\\ntest('delivers', () => assert.equal(deliver('  ok  '), 'ok'));\\n\");",
+        "console.log(JSON.stringify({ type: 'file', paths: ['.orbit.yml', 'agent.js', 'agent.test.js'] }));",
+        "console.log(JSON.stringify({ type: 'done' }));",
+      ].join('\n'),
+    );
     const adapter: AgentAdapter = { buildCommand: () => ({ executable: process.execPath, args: [script] }) };
     try {
       expect(await runWorkerOnce(stack.app.store, adapter, 'worker-gate-tamper', 30_000, 60)).toBe(true);
@@ -83,7 +101,10 @@ describe('isolated worker vertical slice', () => {
     const { run } = await dispatch(projectId, storyId);
     const directory = await mkdtemp(resolve(tmpdir(), 'orbit-bad-agent-'));
     const script = resolve(directory, 'bad-agent.mjs');
-    await writeFile(script, `console.log('not-json');\nconsole.log(JSON.stringify({ type: 'done' }));\nconsole.log(JSON.stringify({ type: 'message', message: 'after terminal' }));\n`);
+    await writeFile(
+      script,
+      `console.log('not-json');\nconsole.log(JSON.stringify({ type: 'done' }));\nconsole.log(JSON.stringify({ type: 'message', message: 'after terminal' }));\n`,
+    );
     const adapter: AgentAdapter = { buildCommand: () => ({ executable: process.execPath, args: [script] }) };
     try {
       expect(await runWorkerOnce(stack.app.store, adapter, 'worker-bad-agent', 10_000, 60)).toBe(true);

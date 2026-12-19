@@ -34,15 +34,7 @@ export function LoginPage({ onLogin }: { onLogin: (user: UserDto) => void }) {
         <form className="stack" onSubmit={(event) => void submit(event)}>
           <div className="field">
             <label htmlFor="email">Email</label>
-            <input
-              id="email"
-              type="email"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              autoComplete="username"
-              maxLength={320}
-              required
-            />
+            <input id="email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="username" maxLength={320} required />
           </div>
           <div className="field">
             <label htmlFor="password">Password</label>
@@ -56,7 +48,11 @@ export function LoginPage({ onLogin }: { onLogin: (user: UserDto) => void }) {
               required
             />
           </div>
-          {error && <p className="form-error" role="alert">{error}</p>}
+          {error && (
+            <p className="form-error" role="alert">
+              {error}
+            </p>
+          )}
           <button type="submit" className="primary" disabled={pending}>
             {pending ? 'Signing in…' : 'Sign in'}
           </button>

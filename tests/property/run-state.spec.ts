@@ -1,14 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import {
-  assertTransition,
-  canTransition,
-  isTerminalRunStatus,
-  retryDecision,
-  RUN_STATUSES,
-  RUN_TRANSITIONS,
-} from '../../packages/core/src/run-state';
+import { assertTransition, canTransition, isTerminalRunStatus, retryDecision, RUN_STATUSES, RUN_TRANSITIONS } from '../../packages/core/src/run-state';
 import type { RunStatus } from '../../packages/contracts/src/dtos';
 
 const statusArbitrary = fc.constantFrom<RunStatus>(...RUN_STATUSES);
@@ -106,7 +99,10 @@ describe('retry ceiling properties', () => {
   it('rejects nonsensical attempt budgets', () => {
     fc.assert(
       fc.property(
-        fc.oneof(fc.integer({ max: -1 }), fc.integer({ min: 1 }).map((value) => value + 0.5)),
+        fc.oneof(
+          fc.integer({ max: -1 }),
+          fc.integer({ min: 1 }).map((value) => value + 0.5),
+        ),
         fc.integer({ max: 0 }),
         (attempt, maxAttempts) => {
           expect(() => retryDecision(attempt, 1)).toThrowError('INVALID_RETRY_BUDGET');

@@ -6,9 +6,7 @@ import { OrbitConfigError, parseOrbitConfig, safeParseOrbitConfig } from '../../
 
 const corpus = new URL('../fixtures/orbit-config/', import.meta.url);
 const manifest = JSON.parse(await readFile(new URL('manifest.json', corpus), 'utf8')) as { valid: string[]; invalid: Record<string, string> };
-const fixtureSources = await Promise.all(
-  [...manifest.valid, ...Object.keys(manifest.invalid)].map((name) => readFile(new URL(name, corpus), 'utf8')),
-);
+const fixtureSources = await Promise.all([...manifest.valid, ...Object.keys(manifest.invalid)].map((name) => readFile(new URL(name, corpus), 'utf8')));
 
 const seedCorpus: string[] = [
   ...fixtureSources,
@@ -53,7 +51,25 @@ describe('.orbit.yml parsing fuzzing (seed corpus + generated YAML-like input, t
         fc.oneof(
           fc.string({ maxLength: 400 }),
           fc.array(fc.string({ maxLength: 40 }), { maxLength: 10 }).map((lines) => lines.join('\n')),
-          fc.array(fc.constantFrom('version: 1', 'version: 2', 'gates:', '  - id: tests', '    command: node --test', '    timeoutMs: 1000', '    timeoutMs: 999999', '- ', '&a ', '*a ', '!!binary', '\u0000'), { maxLength: 12 }).map((lines) => lines.join('\n')),
+          fc
+            .array(
+              fc.constantFrom(
+                'version: 1',
+                'version: 2',
+                'gates:',
+                '  - id: tests',
+                '    command: node --test',
+                '    timeoutMs: 1000',
+                '    timeoutMs: 999999',
+                '- ',
+                '&a ',
+                '*a ',
+                '!!binary',
+                '\u0000',
+              ),
+              { maxLength: 12 },
+            )
+            .map((lines) => lines.join('\n')),
         ),
         (source) => {
           assertConfigSource(source);

@@ -74,11 +74,17 @@ export function RunPage({ runId, currentUserId }: { runId: string; currentUserId
           </div>
         ) : feed.error ? (
           <div className="panel">
-            <p className="form-error" role="alert">{feed.error}</p>
-            <button className="secondary" onClick={feed.refresh}>Try again</button>
+            <p className="form-error" role="alert">
+              {feed.error}
+            </p>
+            <button className="secondary" onClick={feed.refresh}>
+              Try again
+            </button>
           </div>
         ) : (
-          <p className="muted" role="status">Loading run evidence…</p>
+          <p className="muted" role="status">
+            Loading run evidence…
+          </p>
         )}
       </section>
     );
@@ -110,16 +116,24 @@ export function RunPage({ runId, currentUserId }: { runId: string; currentUserId
   return (
     <section aria-labelledby="run-title">
       <header className="page-head">
-        <a className="back-link" href={`#/projects/${run.projectId}`}>Back to project</a>
-        <h1 id="run-title">Run <span className="mono">{run.id.slice(0, 8)}</span></h1>
+        <a className="back-link" href={`#/projects/${run.projectId}`}>
+          Back to project
+        </a>
+        <h1 id="run-title">
+          Run <span className="mono">{run.id.slice(0, 8)}</span>
+        </h1>
         <p className="run-meta">
           <StatusBadge status={run.status} />
           <span className="muted">{run.branchName}</span>
-          <span className="muted">attempt {run.attempt} of {run.maxAttempts}</span>
+          <span className="muted">
+            attempt {run.attempt} of {run.maxAttempts}
+          </span>
           <span className="muted">updated {formatDate(run.updatedAt)}</span>
           <ConnectionStatus connection={feed.connection} />
         </p>
-        <p className="sr-only" role="status" aria-live="polite">{lastStatus}</p>
+        <p className="sr-only" role="status" aria-live="polite">
+          {lastStatus}
+        </p>
       </header>
 
       {feed.connection === 'reconnecting' && (
@@ -127,61 +141,90 @@ export function RunPage({ runId, currentUserId }: { runId: string; currentUserId
           <p className="form-error" role="alert">
             Live updates are reconnecting: {feed.error ?? 'the API did not answer.'} The last known state stays visible.
           </p>
-          <button className="secondary" onClick={feed.refresh}>Retry now</button>
+          <button className="secondary" onClick={feed.refresh}>
+            Retry now
+          </button>
         </div>
       )}
       {feed.accessDenied && (
-        <p className="form-error" role="alert">This run is no longer available to your account. <a href="#/projects">Back to projects</a></p>
+        <p className="form-error" role="alert">
+          This run is no longer available to your account. <a href="#/projects">Back to projects</a>
+        </p>
       )}
-      {actionError && <p className="form-error" role="alert">{actionError}</p>}
-      {run.error && <p className="form-error" role="alert">Run error: {run.error}</p>}
+      {actionError && (
+        <p className="form-error" role="alert">
+          {actionError}
+        </p>
+      )}
+      {run.error && (
+        <p className="form-error" role="alert">
+          Run error: {run.error}
+        </p>
+      )}
 
       {(retry || run.attempt > 1) && (
         <p className="notice">
-          {run.status === 'FAILED' ? 'Retries are exhausted for this run.' : 'This run was retried.'}{' '}
-          Attempt {run.attempt} of {run.maxAttempts}.{retry?.payload.message ? ` ${String(retry.payload.message)}` : ''}
+          {run.status === 'FAILED' ? 'Retries are exhausted for this run.' : 'This run was retried.'} Attempt {run.attempt} of {run.maxAttempts}.
+          {retry?.payload.message ? ` ${String(retry.payload.message)}` : ''}
         </p>
       )}
 
       <section className="panel" aria-labelledby="merge-title">
         <h2 id="merge-title">Approval and merge</h2>
         <dl className="evidence-facts">
-          <div><dt>Proposed commit</dt><dd className="mono" title={run.commitSha ?? undefined}>{shortSha(run.commitSha)}</dd></div>
-          <div><dt>Reviewed base</dt><dd className="mono" title={run.baseCommitSha ?? undefined}>{shortSha(run.baseCommitSha)}</dd></div>
-          <div><dt>Merged commit</dt><dd className="mono" title={run.mergedCommitSha ?? undefined}>{shortSha(run.mergedCommitSha)}</dd></div>
-          <div><dt>Quality gates</dt><dd>{gatesPassed ? 'all passed' : 'not all passed'}</dd></div>
-          <div><dt>Independent review</dt><dd>{run.reviewStatus}</dd></div>
-          <div><dt>Human approval</dt><dd>{run.humanApproval ? `${run.humanApproval.userId.slice(0, 8)} at ${formatDate(run.humanApproval.approvedAt)}` : 'none yet'}</dd></div>
+          <div>
+            <dt>Proposed commit</dt>
+            <dd className="mono" title={run.commitSha ?? undefined}>
+              {shortSha(run.commitSha)}
+            </dd>
+          </div>
+          <div>
+            <dt>Reviewed base</dt>
+            <dd className="mono" title={run.baseCommitSha ?? undefined}>
+              {shortSha(run.baseCommitSha)}
+            </dd>
+          </div>
+          <div>
+            <dt>Merged commit</dt>
+            <dd className="mono" title={run.mergedCommitSha ?? undefined}>
+              {shortSha(run.mergedCommitSha)}
+            </dd>
+          </div>
+          <div>
+            <dt>Quality gates</dt>
+            <dd>{gatesPassed ? 'all passed' : 'not all passed'}</dd>
+          </div>
+          <div>
+            <dt>Independent review</dt>
+            <dd>{run.reviewStatus}</dd>
+          </div>
+          <div>
+            <dt>Human approval</dt>
+            <dd>{run.humanApproval ? `${run.humanApproval.userId.slice(0, 8)} at ${formatDate(run.humanApproval.approvedAt)}` : 'none yet'}</dd>
+          </div>
         </dl>
 
         <div className="notice">
-          <strong>What approval does:</strong> it records your user id against exactly commit {shortSha(run.commitSha)}.{' '}
-          It does not merge or push anything. <strong>What merge does:</strong> it is a separate action available only to the
-          approving user, re-checks the reviewed base and the proposed commit, then pushes that exact commit to the project
-          default branch. If the branch or base changed, the approval is stale and the merge is refused. Review the exact diff below first.
+          <strong>What approval does:</strong> it records your user id against exactly commit {shortSha(run.commitSha)}. It does not merge or push anything.{' '}
+          <strong>What merge does:</strong> it is a separate action available only to the approving user, re-checks the reviewed base and the proposed commit,
+          then pushes that exact commit to the project default branch. If the branch or base changed, the approval is stale and the merge is refused. Review the
+          exact diff below first.
         </div>
 
         {(approvalBlockers.length > 0 || mergeBlockers.length > 0) && (
           <ul className="blockers" id="approval-blockers">
-            {[...new Set([...approvalBlockers, ...mergeBlockers])].map((blocker) => <li key={blocker}>{blocker}</li>)}
+            {[...new Set([...approvalBlockers, ...mergeBlockers])].map((blocker) => (
+              <li key={blocker}>{blocker}</li>
+            ))}
           </ul>
         )}
 
         <div className="actions">
-          <button
-            className="primary"
-            onClick={() => void act('approve')}
-            disabled={!canApprove || pending !== null}
-            aria-describedby="approval-blockers"
-          >
+          <button className="primary" onClick={() => void act('approve')} disabled={!canApprove || pending !== null} aria-describedby="approval-blockers">
             {pending === 'approve' ? 'Recording approval…' : `Approve commit ${shortSha(run.commitSha)}`}
           </button>
           {approvedByMe && (
-            <button
-              className="primary"
-              onClick={() => void act('merge')}
-              disabled={!canMerge || !mergeAcknowledged || pending !== null}
-            >
+            <button className="primary" onClick={() => void act('merge')} disabled={!canMerge || !mergeAcknowledged || pending !== null}>
               {pending === 'merge' ? 'Merging…' : 'Merge and push approved commit'}
             </button>
           )}
@@ -189,11 +232,7 @@ export function RunPage({ runId, currentUserId }: { runId: string; currentUserId
 
         {approvedByMe && canMerge && (
           <label className="confirm">
-            <input
-              type="checkbox"
-              checked={mergeAcknowledged}
-              onChange={(event) => setMergeAcknowledged(event.target.checked)}
-            />
+            <input type="checkbox" checked={mergeAcknowledged} onChange={(event) => setMergeAcknowledged(event.target.checked)} />
             <span>I understand merging pushes this exact commit to the project default branch and cannot be undone from Orbit.</span>
           </label>
         )}
@@ -220,7 +259,10 @@ export function RunPage({ runId, currentUserId }: { runId: string; currentUserId
 
       <section className="panel" aria-labelledby="review-title">
         <h2 id="review-title">Review evidence</h2>
-        <p><StatusBadge status={evidence?.review.status ?? run.reviewStatus} /> <span className="muted">by {evidence?.review.reviewer ?? 'orbit-independent-reviewer-v1'}</span></p>
+        <p>
+          <StatusBadge status={evidence?.review.status ?? run.reviewStatus} />{' '}
+          <span className="muted">by {evidence?.review.reviewer ?? 'orbit-independent-reviewer-v1'}</span>
+        </p>
         <p>{evidence?.review.summary || 'No review summary recorded.'}</p>
       </section>
 

@@ -48,7 +48,8 @@ export async function login(page: Page): Promise<void> {
   } catch {
     // The API rate-limits logins per address; wait out the window and retry once.
     const alert = page.getByRole('alert');
-    if (!(await alert.isVisible().catch(() => false)) || !/429|too many/i.test(await alert.innerText())) throw new Error('Login did not reach the projects page.');
+    if (!(await alert.isVisible().catch(() => false)) || !/429|too many/i.test(await alert.innerText()))
+      throw new Error('Login did not reach the projects page.');
     await page.waitForTimeout(61_000);
     await page.getByRole('button', { name: 'Sign in' }).click();
     await expect(projectsHeading).toBeVisible();
@@ -59,7 +60,10 @@ export async function createProject(page: Page, name: string): Promise<void> {
   await page.goto('/#/projects');
   await page.getByLabel('New project').fill(name);
   await page.getByRole('button', { name: 'Create project' }).click();
-  await page.getByRole('link', { name: new RegExp(name) }).first().click();
+  await page
+    .getByRole('link', { name: new RegExp(name) })
+    .first()
+    .click();
   await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible();
 }
 

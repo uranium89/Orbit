@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { authorizeMerge, canMerge, mergeReadiness, type MergeAuthorizationState, type RunApprovalState } from '../../apps/api/src/domain/run-policy';
+import { authorizeMerge, canMerge, mergeReadiness, type MergeAuthorizationState, type RunApprovalState } from '../../packages/core/src/run-policy';
 
 const readyToMerge: RunApprovalState = {
   status: 'AWAITING_APPROVAL',
@@ -22,6 +22,16 @@ describe('merge approval policy', () => {
 
   it.each([
     ['a failed quality gate', { ...readyToMerge, gates: [{ id: 'tests', status: 'failed' as const }] }],
+    [
+      'one failed gate among passed gates',
+      {
+        ...readyToMerge,
+        gates: [
+          { id: 'tests', status: 'passed' as const },
+          { id: 'security', status: 'failed' as const },
+        ],
+      },
+    ],
     ['a pending independent review', { ...readyToMerge, reviewStatus: 'pending' as const }],
     ['missing human approval', { ...readyToMerge, humanApproval: null }],
     ['a run still executing', { ...readyToMerge, status: 'TESTING' as const }],
@@ -50,6 +60,11 @@ describe('merge authorization freshness', () => {
     ['a missing reviewed base commit', { ...authorized, baseCommitSha: null }, 'STALE_DIFF'],
   ] as [string, MergeAuthorizationState, string][])('denies %s', (_reason, state, expected) => {
     expect(authorizeMerge(state)).toEqual({ allowed: false, reason: expected });
+  });
+
+  it('returns the mergeability denial before checking commit freshness', () => {
+    expect(authorizeMerge({ ...authorized, humanApproval: null })).toEqual({ allowed: false, reason: 'RUN_NOT_MERGEABLE' });
+    expect(authorizeMerge({ ...authorized, gates: [{ id: 'tests', status: 'failed' }] })).toEqual({ allowed: false, reason: 'RUN_NOT_MERGEABLE' });
   });
 });
 

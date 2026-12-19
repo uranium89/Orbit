@@ -39,12 +39,21 @@ function secretValues(): string[] {
     try {
       const password = new URL(databaseUrl).password;
       if (password) secrets.push(decodeURIComponent(password));
-    } catch { /* Configuration validation reports malformed URLs. */ }
+    } catch {
+      /* Configuration validation reports malformed URLs. */
+    }
   }
   return secrets;
 }
 
-async function executeClaim(store: OrbitStore, adapter: AgentAdapter, run: ClaimedRun, workerId: string, timeoutMs: number, leaseSeconds: number): Promise<void> {
+async function executeClaim(
+  store: OrbitStore,
+  adapter: AgentAdapter,
+  run: ClaimedRun,
+  workerId: string,
+  timeoutMs: number,
+  leaseSeconds: number,
+): Promise<void> {
   const workspace = await mkdtemp(resolve(tmpdir(), 'orbit-run-'));
   const secrets = secretValues();
   try {
@@ -132,13 +141,19 @@ export async function runWorkerOnce(store: OrbitStore, adapter: AgentAdapter, wo
   // Heartbeat the lease while the agent and gates run, so a slow but live worker
   // is not mistaken for a lost one. A lost lease is detected by the next CAS write.
   let renewing = false;
-  const heartbeat = setInterval(() => {
-    if (renewing) return;
-    renewing = true;
-    store.renewLease(run.id, workerId, leaseSeconds)
-      .catch(() => false)
-      .finally(() => { renewing = false; });
-  }, Math.max(1_000, Math.floor((leaseSeconds * 1_000) / 3)));
+  const heartbeat = setInterval(
+    () => {
+      if (renewing) return;
+      renewing = true;
+      store
+        .renewLease(run.id, workerId, leaseSeconds)
+        .catch(() => false)
+        .finally(() => {
+          renewing = false;
+        });
+    },
+    Math.max(1_000, Math.floor((leaseSeconds * 1_000) / 3)),
+  );
   heartbeat.unref();
   try {
     await executeClaim(store, adapter, run, workerId, timeoutMs, leaseSeconds);

@@ -28,16 +28,12 @@ export type MergeDecision = { allowed: true } | { allowed: false; reason: 'RUN_N
  */
 export function mergeReadiness(state: Pick<RunApprovalState, 'status' | 'gates' | 'reviewStatus'>): 'RUN_NOT_MERGEABLE' | null {
   const allGatesPassed = state.gates.length > 0 && state.gates.every((gate) => gate.status === 'passed');
-  const ready = state.status === 'AWAITING_APPROVAL'
-    && allGatesPassed
-    && state.reviewStatus === 'approved';
+  const ready = state.status === 'AWAITING_APPROVAL' && allGatesPassed && state.reviewStatus === 'approved';
   return ready ? null : 'RUN_NOT_MERGEABLE';
 }
 
 export function canMerge(state: RunApprovalState): MergeDecision {
-  return mergeReadiness(state) === null && state.humanApproval !== null
-    ? { allowed: true }
-    : { allowed: false, reason: 'RUN_NOT_MERGEABLE' };
+  return mergeReadiness(state) === null && state.humanApproval !== null ? { allowed: true } : { allowed: false, reason: 'RUN_NOT_MERGEABLE' };
 }
 
 export type MergeDenialReason = 'RUN_NOT_MERGEABLE' | 'STALE_APPROVAL' | 'STALE_DIFF';

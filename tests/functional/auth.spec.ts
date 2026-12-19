@@ -6,8 +6,12 @@ import { hashSessionToken } from '../../apps/api/src/auth/session';
 import { createProjectAndStory, startTestStack, type TestStack } from '../helpers/stack';
 
 let stack: TestStack;
-beforeAll(async () => { stack = await startTestStack(); }, 60_000);
-afterAll(async () => { await stack?.close(); });
+beforeAll(async () => {
+  stack = await startTestStack();
+}, 60_000);
+afterAll(async () => {
+  await stack?.close();
+});
 
 async function createRun(cookie: string, storyId: string, idempotencyKey: string): Promise<string> {
   const response = await stack.app.inject({
@@ -66,16 +70,24 @@ describe('local authentication and project-scoped authorization workflow', () =>
       await secondApp.close();
     }
 
-    expect((await stack.app.inject({
-      method: 'POST',
-      url: '/api/auth/logout',
-      cookies: { orbit_session: cookie.value },
-    })).statusCode).toBe(204);
-    expect((await stack.app.inject({
-      method: 'GET',
-      url: '/api/auth/me',
-      cookies: { orbit_session: cookie.value },
-    })).statusCode).toBe(401);
+    expect(
+      (
+        await stack.app.inject({
+          method: 'POST',
+          url: '/api/auth/logout',
+          cookies: { orbit_session: cookie.value },
+        })
+      ).statusCode,
+    ).toBe(204);
+    expect(
+      (
+        await stack.app.inject({
+          method: 'GET',
+          url: '/api/auth/me',
+          cookies: { orbit_session: cookie.value },
+        })
+      ).statusCode,
+    ).toBe(401);
     expect((await stack.app.store.pool.query('SELECT count(*)::int AS count FROM sessions')).rows[0]!.count).toBe(0);
   });
 
@@ -94,26 +106,41 @@ describe('local authentication and project-scoped authorization workflow', () =>
     expect(projects.json().projects.map((project: { id: string }) => project.id)).toContain(shared.projectId);
     expect(projects.json().projects.map((project: { id: string }) => project.id)).not.toContain(privateProject.projectId);
 
-    expect((await stack.app.inject({ method: 'GET', url: `/api/projects/${shared.projectId}/stories`, cookies: { orbit_session: memberCookie } })).statusCode).toBe(200);
+    expect(
+      (await stack.app.inject({ method: 'GET', url: `/api/projects/${shared.projectId}/stories`, cookies: { orbit_session: memberCookie } })).statusCode,
+    ).toBe(200);
     expect((await stack.app.inject({ method: 'GET', url: `/api/runs/${sharedRun}`, cookies: { orbit_session: memberCookie } })).statusCode).toBe(200);
-    expect((await stack.app.inject({ method: 'GET', url: `/api/projects/${privateProject.projectId}/stories`, cookies: { orbit_session: memberCookie } })).statusCode).toBe(404);
+    expect(
+      (await stack.app.inject({ method: 'GET', url: `/api/projects/${privateProject.projectId}/stories`, cookies: { orbit_session: memberCookie } }))
+        .statusCode,
+    ).toBe(404);
     expect((await stack.app.inject({ method: 'GET', url: `/api/runs/${privateRun}`, cookies: { orbit_session: memberCookie } })).statusCode).toBe(404);
-    expect((await stack.app.inject({
-      method: 'POST',
-      url: `/api/projects/${privateProject.projectId}/stories`,
-      cookies: { orbit_session: memberCookie },
-      payload: { title: 'Denied story', description: 'This must not be created.', acceptanceCriteria: 'Denied.' },
-    })).statusCode).toBe(404);
-    expect((await stack.app.inject({
-      method: 'POST',
-      url: `/api/stories/${privateProject.storyId}/runs`,
-      cookies: { orbit_session: memberCookie },
-      headers: { 'idempotency-key': 'functional-denied-run-001' },
-    })).statusCode).toBe(404);
+    expect(
+      (
+        await stack.app.inject({
+          method: 'POST',
+          url: `/api/projects/${privateProject.projectId}/stories`,
+          cookies: { orbit_session: memberCookie },
+          payload: { title: 'Denied story', description: 'This must not be created.', acceptanceCriteria: 'Denied.' },
+        })
+      ).statusCode,
+    ).toBe(404);
+    expect(
+      (
+        await stack.app.inject({
+          method: 'POST',
+          url: `/api/stories/${privateProject.storyId}/runs`,
+          cookies: { orbit_session: memberCookie },
+          headers: { 'idempotency-key': 'functional-denied-run-001' },
+        })
+      ).statusCode,
+    ).toBe(404);
 
     await stack.app.store.ensureUser('functional-outsider@example.com', await hashPassword('outsider-test-password'));
     const outsiderCookie = await stack.login('functional-outsider@example.com', 'outsider-test-password');
     expect((await stack.app.inject({ method: 'GET', url: `/api/runs/${sharedRun}/events`, cookies: { orbit_session: outsiderCookie } })).statusCode).toBe(404);
-    expect((await stack.app.inject({ method: 'GET', url: `/api/runs/${sharedRun}/evidence`, cookies: { orbit_session: outsiderCookie } })).statusCode).toBe(404);
+    expect((await stack.app.inject({ method: 'GET', url: `/api/runs/${sharedRun}/evidence`, cookies: { orbit_session: outsiderCookie } })).statusCode).toBe(
+      404,
+    );
   });
 });

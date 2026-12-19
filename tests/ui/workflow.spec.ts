@@ -16,9 +16,7 @@ test('a person can go from login to an approved and merged run', async ({ page, 
   await createProject(page, projectName);
 
   // Layout stays responsive: one column on phones, two on desktop.
-  const columns = await page.locator('.project-grid').evaluate((element) =>
-    getComputedStyle(element).gridTemplateColumns.split(' ').filter(Boolean).length,
-  );
+  const columns = await page.locator('.project-grid').evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(' ').filter(Boolean).length);
   expect(columns).toBe(isMobile ? 1 : 2);
   await expectNoHorizontalOverflow(page);
 

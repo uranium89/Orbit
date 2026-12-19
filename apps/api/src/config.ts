@@ -1,15 +1,20 @@
 import { z } from 'zod';
 
-const configSchema = z.object({
-  databaseUrl: z.string().url().refine((value) => new URL(value).protocol === 'postgresql:', 'Must use the postgresql:// protocol'),
-  adminEmail: z.string().email(),
-  adminPassword: z.string().min(12).max(1024),
-  sessionSecret: z.string().min(32).max(1024),
-  repositoryRoot: z.string().min(1),
-  agentMode: z.enum(['fake', 'fa']),
-  port: z.number().int().min(1).max(65_535).default(3000),
-  cookieSecure: z.boolean().default(false),
-}).strict();
+const configSchema = z
+  .object({
+    databaseUrl: z
+      .string()
+      .url()
+      .refine((value) => new URL(value).protocol === 'postgresql:', 'Must use the postgresql:// protocol'),
+    adminEmail: z.string().email(),
+    adminPassword: z.string().min(12).max(1024),
+    sessionSecret: z.string().min(32).max(1024),
+    repositoryRoot: z.string().min(1),
+    agentMode: z.enum(['fake', 'fa']),
+    port: z.number().int().min(1).max(65_535).default(3000),
+    cookieSecure: z.boolean().default(false),
+  })
+  .strict();
 
 export type AppConfig = z.infer<typeof configSchema>;
 

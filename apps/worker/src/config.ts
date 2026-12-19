@@ -1,13 +1,18 @@
 import { z } from 'zod';
 
-const workerConfigSchema = z.object({
-  databaseUrl: z.string().url().refine((value) => new URL(value).protocol === 'postgresql:', 'Must use the postgresql:// protocol'),
-  agentMode: z.enum(['fake', 'fa']).default('fake'),
-  pollIntervalMs: z.number().int().min(50).max(60_000).default(250),
-  runTimeoutMs: z.number().int().min(1_000).max(600_000).default(120_000),
-  leaseSeconds: z.number().int().min(5).max(3_600).default(120),
-  healthPort: z.number().int().min(1).max(65_535).default(3001),
-}).strict();
+const workerConfigSchema = z
+  .object({
+    databaseUrl: z
+      .string()
+      .url()
+      .refine((value) => new URL(value).protocol === 'postgresql:', 'Must use the postgresql:// protocol'),
+    agentMode: z.enum(['fake', 'fa']).default('fake'),
+    pollIntervalMs: z.number().int().min(50).max(60_000).default(250),
+    runTimeoutMs: z.number().int().min(1_000).max(600_000).default(120_000),
+    leaseSeconds: z.number().int().min(5).max(3_600).default(120),
+    healthPort: z.number().int().min(1).max(65_535).default(3001),
+  })
+  .strict();
 
 export type WorkerConfig = z.infer<typeof workerConfigSchema>;
 

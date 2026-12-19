@@ -32,13 +32,11 @@ export interface StoryInput {
 }
 
 export const api = {
-  login: (email: string, password: string) =>
-    request<{ user: UserDto }>('/api/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) }),
+  login: (email: string, password: string) => request<{ user: UserDto }>('/api/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) }),
   logout: () => request<void>('/api/auth/logout', { method: 'POST' }),
   me: () => request<{ user: UserDto }>('/api/auth/me'),
   projects: () => request<{ projects: ProjectDto[] }>('/api/projects'),
-  createProject: (name: string) =>
-    request<{ project: ProjectDto }>('/api/projects', { method: 'POST', body: JSON.stringify({ name }) }),
+  createProject: (name: string) => request<{ project: ProjectDto }>('/api/projects', { method: 'POST', body: JSON.stringify({ name }) }),
   stories: (projectId: string) => request<{ stories: StoryDto[] }>(`/api/projects/${projectId}/stories`),
   createStory: (projectId: string, input: StoryInput) =>
     request<{ story: StoryDto }>(`/api/projects/${projectId}/stories`, { method: 'POST', body: JSON.stringify(input) }),
@@ -54,8 +52,7 @@ export const api = {
   transitions: (runId: string) => request<{ transitions: RunTransitionDto[] }>(`/api/runs/${runId}/transitions`),
   approve: (runId: string, commitSha: string) =>
     request<{ run: RunDto }>(`/api/runs/${runId}/approval`, { method: 'POST', body: JSON.stringify({ commitSha }) }),
-  merge: (runId: string, commitSha: string) =>
-    request<{ run: RunDto }>(`/api/runs/${runId}/merge`, { method: 'POST', body: JSON.stringify({ commitSha }) }),
+  merge: (runId: string, commitSha: string) => request<{ run: RunDto }>(`/api/runs/${runId}/merge`, { method: 'POST', body: JSON.stringify({ commitSha }) }),
 };
 
 export function errorMessage(error: unknown): string {

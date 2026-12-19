@@ -3,8 +3,28 @@ import { describe, expect, it } from 'vitest';
 
 import { redact, redactText } from '../../packages/core/src/redaction';
 
-const structuralWords = new Set(['password', 'passwd', 'token', 'secret', 'api_key', 'api-key', 'authorization', 'credential', 'cookie', 'postgres', 'postgresql', 'mysql', 'mongodb', 'redis', 'amqp', 'amqps', 'bearer']);
-const secretArbitrary = fc.string({ minLength: 4, maxLength: 24 }).filter((secret) => !'[REDACTED]'.includes(secret) && !structuralWords.has(secret.toLowerCase()));
+const structuralWords = new Set([
+  'password',
+  'passwd',
+  'token',
+  'secret',
+  'api_key',
+  'api-key',
+  'authorization',
+  'credential',
+  'cookie',
+  'postgres',
+  'postgresql',
+  'mysql',
+  'mongodb',
+  'redis',
+  'amqp',
+  'amqps',
+  'bearer',
+]);
+const secretArbitrary = fc
+  .string({ minLength: 4, maxLength: 24 })
+  .filter((secret) => !'[REDACTED]'.includes(secret) && !structuralWords.has(secret.toLowerCase()));
 
 describe('redaction properties', () => {
   it('is idempotent and removes every configured secret', () => {

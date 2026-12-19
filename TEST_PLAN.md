@@ -6,28 +6,28 @@ This plan covers isolated worker execution of the `fa` agent (or the determinist
 
 Thresholds: unit suite ≤ 10 seconds; component, functional and security suites ≤ 60 seconds each after the PostgreSQL test image is available; property tests 200 generated cases per property; fuzz tests are time-boxed to 5 seconds each. No live model call, remote target or production credential is used.
 
-| # | Type | Status | Command or artifact | Reason |
-| --- | --- | --- | --- | --- |
-| 1 | Unit tests | run | `npm run test:unit` | JSONL framing and bounds, agent-record ordering, allowlisted environment, workspace confinement, `prlimit` wrapping, redaction, and the merge-policy regression. |
-| 2 | Component tests | run | `npm run test:component` | Real PostgreSQL testcontainer: the deterministic fake agent completes a run through gates and independent review to `AWAITING_APPROVAL`, events are ordered and replayable, and malformed agent output retries instead of advancing run state. |
-| 3 | Functional tests | run | `npm run test:functional` | Existing authenticated project/story sharing and denial behavior still hold. |
-| 4 | Contract tests | run | `npm run test:contract` | Real `fa` argv for `json` and `rpc` without model access; child environment excludes secrets/Docker/database values; HOME/TMPDIR stay in the workspace; malformed, oversized and post-terminal records do not crash; a hard file-size rlimit is enforced. |
-| 5 | Acceptance tests | skip | none | This checkout has no `scripts/acceptance.mjs`; the worker vertical slice is covered by the component suite. |
-| 6 | Regression tests | run | `npx vitest run tests/domain/run-policy.spec.ts` | The fail-closed, human-approved merge policy is unchanged. |
-| 7 | Smoke tests | skip | `npm run test:smoke` | No Compose service, port or health-check change. |
-| 8 | Fuzz tests | run | `npm run test:fuzz` | Arbitrary chunk sequences through `JsonlParser` and `AgentRecordStream` never throw and keep bounded errors; existing DTO/config corpus still runs. |
-| 9 | Property-based tests | run | `npm run test:property` | Chunk-boundary invariance, oversized-line recovery, terminal-record ordering, redaction idempotence/shape preservation, and run-state properties. |
-| 10 | Mutation tests | skip | `npm run test:unit` | No mutation baseline is configured. |
-| 11 | Formal verification | skip | `npm run test:property` | Run-state status pairs are checked exhaustively; no TLA/TLC tooling exists. |
-| 12 | Static analysis | run | `npm run typecheck` | Strict TypeScript across API, worker, database, contracts and tests. |
-| 13 | Lint tests | skip | none | The repository has no ESLint configuration. |
-| 14 | Coverage tests | skip | `npm run test:unit` | No coverage threshold is configured. |
-| 15 | Performance tests | skip | none | No benchmark baseline exists; resource safety is enforced by rlimits and bounded buffers, not throughput targets. |
-| 16 | Benchmark tests | skip | none | No hot-path benchmark baseline exists. |
-| 17 | Usability tests | skip | `README.md` | README documents agent isolation and event replay; no interactive workflow changed. |
-| 18 | UI/UX tests | skip | none | No web UI behavior changed. |
-| 19 | Penetration tests | run | `npm run test:security` | Unauthenticated and IDOR matrices for project, story, run, event, evidence, approval and merge surfaces still pass. |
-| 20 | Threat modeling | run | Design `securityReview`; `git diff --check`; secret inspection | Agent input is untrusted: env allowlist, workspace-local HOME/TMPDIR/XDG, path/symlink checks, argv-only spawn, rlimits, process-group timeout, bounded/redacted records, sanitized event names, capped parser errors. Docker socket/env and database credentials are absent from the child. |
+| #   | Type                 | Status | Command or artifact                                            | Reason                                                                                                                                                                                                                                                                                       |
+| --- | -------------------- | ------ | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Unit tests           | run    | `npm run test:unit`                                            | JSONL framing and bounds, agent-record ordering, allowlisted environment, workspace confinement, `prlimit` wrapping, redaction, and the merge-policy regression.                                                                                                                             |
+| 2   | Component tests      | run    | `npm run test:component`                                       | Real PostgreSQL testcontainer: the deterministic fake agent completes a run through gates and independent review to `AWAITING_APPROVAL`, events are ordered and replayable, and malformed agent output retries instead of advancing run state.                                               |
+| 3   | Functional tests     | run    | `npm run test:functional`                                      | Existing authenticated project/story sharing and denial behavior still hold.                                                                                                                                                                                                                 |
+| 4   | Contract tests       | run    | `npm run test:contract`                                        | Real `fa` argv for `json` and `rpc` without model access; child environment excludes secrets/Docker/database values; HOME/TMPDIR stay in the workspace; malformed, oversized and post-terminal records do not crash; a hard file-size rlimit is enforced.                                    |
+| 5   | Acceptance tests     | skip   | none                                                           | This checkout has no `scripts/acceptance.mjs`; the worker vertical slice is covered by the component suite.                                                                                                                                                                                  |
+| 6   | Regression tests     | run    | `npx vitest run tests/domain/run-policy.spec.ts`               | The fail-closed, human-approved merge policy is unchanged.                                                                                                                                                                                                                                   |
+| 7   | Smoke tests          | skip   | `npm run test:smoke`                                           | No Compose service, port or health-check change.                                                                                                                                                                                                                                             |
+| 8   | Fuzz tests           | run    | `npm run test:fuzz`                                            | Arbitrary chunk sequences through `JsonlParser` and `AgentRecordStream` never throw and keep bounded errors; existing DTO/config corpus still runs.                                                                                                                                          |
+| 9   | Property-based tests | run    | `npm run test:property`                                        | Chunk-boundary invariance, oversized-line recovery, terminal-record ordering, redaction idempotence/shape preservation, and run-state properties.                                                                                                                                            |
+| 10  | Mutation tests       | skip   | `npm run test:unit`                                            | No mutation baseline is configured.                                                                                                                                                                                                                                                          |
+| 11  | Formal verification  | skip   | `npm run test:property`                                        | Run-state status pairs are checked exhaustively; no TLA/TLC tooling exists.                                                                                                                                                                                                                  |
+| 12  | Static analysis      | run    | `npm run typecheck`                                            | Strict TypeScript across API, worker, database, contracts and tests.                                                                                                                                                                                                                         |
+| 13  | Lint tests           | skip   | none                                                           | The repository has no ESLint configuration.                                                                                                                                                                                                                                                  |
+| 14  | Coverage tests       | skip   | `npm run test:unit`                                            | No coverage threshold is configured.                                                                                                                                                                                                                                                         |
+| 15  | Performance tests    | skip   | none                                                           | No benchmark baseline exists; resource safety is enforced by rlimits and bounded buffers, not throughput targets.                                                                                                                                                                            |
+| 16  | Benchmark tests      | skip   | none                                                           | No hot-path benchmark baseline exists.                                                                                                                                                                                                                                                       |
+| 17  | Usability tests      | skip   | `README.md`                                                    | README documents agent isolation and event replay; no interactive workflow changed.                                                                                                                                                                                                          |
+| 18  | UI/UX tests          | skip   | none                                                           | No web UI behavior changed.                                                                                                                                                                                                                                                                  |
+| 19  | Penetration tests    | run    | `npm run test:security`                                        | Unauthenticated and IDOR matrices for project, story, run, event, evidence, approval and merge surfaces still pass.                                                                                                                                                                          |
+| 20  | Threat modeling      | run    | Design `securityReview`; `git diff --check`; secret inspection | Agent input is untrusted: env allowlist, workspace-local HOME/TMPDIR/XDG, path/symlink checks, argv-only spawn, rlimits, process-group timeout, bounded/redacted records, sanitized event names, capped parser errors. Docker socket/env and database credentials are absent from the child. |
 
 ## Contract-first checks
 
@@ -48,23 +48,24 @@ Thresholds: unit suite ≤ 10 seconds; component, functional and security suites
 
 Scope: gate execution/persistence, independent review evidence, exact diff and commit evidence, explicit human approval, authorized merge/push, and fail-closed authorization across core, API, worker and Git boundaries.
 
-| # | Type | Status | Command or artifact | Reason |
-| --- | --- | --- | --- | --- |
-| 1 | Unit tests | run | `npm run test:unit` | Merge-policy regression plus new readiness/freshness policy cases. |
-| 2 | Component tests | run | `npm run test:component` | Real PostgreSQL: worker records base commit, gates, review and diff; store enforces approval before merge. |
-| 3 | Functional tests | run | `npm run test:functional` | Real API + bare git repository: approval-to-merge/push, denial before approval, forged commit approval. |
-| 4 | Contract tests | run | `npm run test:contract` | OpenAPI refs resolve after documenting RunDto, QualityGate and Evidence. |
-| 6 | Regression tests | run | `npx vitest run tests/domain/run-policy.spec.ts` | Existing canMerge denial cases unchanged; authorizeMerge freshness cases added. |
-| 8 | Fuzz tests | skip | `npm run test:fuzz` | No parser or agent-record code changed in this issue. |
-| 9 | Property-based tests | run | `npm run test:property` | Run-state and redaction properties still hold. |
-| 12 | Static analysis | run | `npm run typecheck` | Strict TypeScript across API, worker, web, database, contracts and tests. |
-| 18 | UI/UX tests | run (build) | `npm run build -w @orbit/web` | Run page exposes gates, review, exact diff, proposed commit and approval/merge actions; verified by production build and typecheck. |
-| 19 | Penetration tests | run | `npm run test:security` | Forged/member approval, approval before review, stale base diff, rewritten run branch and credential-environment boundary. |
-| 20 | Threat modeling | run | Design `securityReview`; `git diff --check`; secret inspection | Approval bound to commit, base freshness re-checked at merge, git config/credential helpers disabled, safe error messages, denial events audited. |
+| #   | Type                 | Status      | Command or artifact                                            | Reason                                                                                                                                            |
+| --- | -------------------- | ----------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Unit tests           | run         | `npm run test:unit`                                            | Merge-policy regression plus new readiness/freshness policy cases.                                                                                |
+| 2   | Component tests      | run         | `npm run test:component`                                       | Real PostgreSQL: worker records base commit, gates, review and diff; store enforces approval before merge.                                        |
+| 3   | Functional tests     | run         | `npm run test:functional`                                      | Real API + bare git repository: approval-to-merge/push, denial before approval, forged commit approval.                                           |
+| 4   | Contract tests       | run         | `npm run test:contract`                                        | OpenAPI refs resolve after documenting RunDto, QualityGate and Evidence.                                                                          |
+| 6   | Regression tests     | run         | `npx vitest run tests/domain/run-policy.spec.ts`               | Existing canMerge denial cases unchanged; authorizeMerge freshness cases added.                                                                   |
+| 8   | Fuzz tests           | skip        | `npm run test:fuzz`                                            | No parser or agent-record code changed in this issue.                                                                                             |
+| 9   | Property-based tests | run         | `npm run test:property`                                        | Run-state and redaction properties still hold.                                                                                                    |
+| 12  | Static analysis      | run         | `npm run typecheck`                                            | Strict TypeScript across API, worker, web, database, contracts and tests.                                                                         |
+| 18  | UI/UX tests          | run (build) | `npm run build -w @orbit/web`                                  | Run page exposes gates, review, exact diff, proposed commit and approval/merge actions; verified by production build and typecheck.               |
+| 19  | Penetration tests    | run         | `npm run test:security`                                        | Forged/member approval, approval before review, stale base diff, rewritten run branch and credential-environment boundary.                        |
+| 20  | Threat modeling      | run         | Design `securityReview`; `git diff --check`; secret inspection | Approval bound to commit, base freshness re-checked at merge, git config/credential helpers disabled, safe error messages, denial events audited. |
 
 Contract-first check: `npx vitest run tests/domain/run-policy.spec.ts` failed before implementation (`6 failed | 5 passed`: `authorizeMerge`/`mergeReadiness` not exported) and passes after (11 tests).
 
 Real-artifact evidence:
+
 - `npm run typecheck` passes.
 - `npm run test:unit` passes: 9 files, 59 tests.
 - `npm run test:contract` passes: 5 files, 32 tests.
@@ -78,23 +79,24 @@ Real-artifact evidence:
 
 Scope: the browser workflow from login through project/story creation, dispatch, live run monitoring (retries, failures, reconnects), gate/review/exact-diff inspection, explicit human approval and the separate merge action; responsive desktop/mobile layout, keyboard operation, loading/empty/error states, accessible status updates, unauthorized states, and the moderated usability script.
 
-| # | Type | Status | Command or artifact | Reason |
-| --- | --- | --- | --- | --- |
-| 1 | Unit tests | run | `npm run test:unit` | Existing domain/unit invariants, including the merge-policy regression, still pass. |
-| 2 | Component tests | run | `npm run test:component` | The fake agent still drives a run through gates and review to `AWAITING_APPROVAL`; the browser flow relies on it. |
-| 3 | Functional tests | run | `npm run test:functional` | Authenticated sharing/denial behavior unchanged. |
-| 4 | Contract tests | run | `npm run test:contract` | The web consumes the existing DTOs plus the documented transitions route; the OpenAPI contract still resolves. |
-| 6 | Regression tests | run | `npx vitest run tests/domain/run-policy.spec.ts` | Merge stays fail closed with human approval. |
-| 12 | Static analysis | run | `npm run typecheck` | Strict TypeScript over the new hook, pages and Playwright specs. |
-| 17 | Usability tests | run (script) | `docs/usability-review.md` | Moderated think-aloud script with tasks T1–T8, observation sheet and Nielsen heuristic ratings. |
-| 18 | UI/UX tests | run | `npm run test:ui` | Chromium desktop and Pixel 7: complete login→project/story→dispatch→monitoring→approval→merge flow, keyboard skip link, responsive column/overflow checks. |
-| 18 | Accessibility tests | run | `npm run test:a11y` | axe (WCAG 2 A/AA, 2.1 A/AA) on login, projects, project and awaiting-approval run pages. |
-| 19 | Penetration tests | run | `npm run test:security` | The UI hides privileged controls but the API authorization and IDOR matrix remains the authority. |
-| 20 | Threat modeling | run | Design `securityReview`; `git diff --check`; secret inspection | Untrusted agent output is rendered as text only; session stays in the HttpOnly cookie; browser tests use gitignored local credentials; merge keeps an explicit acknowledgement and fail-closed server check. |
+| #   | Type                | Status       | Command or artifact                                            | Reason                                                                                                                                                                                                       |
+| --- | ------------------- | ------------ | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1   | Unit tests          | run          | `npm run test:unit`                                            | Existing domain/unit invariants, including the merge-policy regression, still pass.                                                                                                                          |
+| 2   | Component tests     | run          | `npm run test:component`                                       | The fake agent still drives a run through gates and review to `AWAITING_APPROVAL`; the browser flow relies on it.                                                                                            |
+| 3   | Functional tests    | run          | `npm run test:functional`                                      | Authenticated sharing/denial behavior unchanged.                                                                                                                                                             |
+| 4   | Contract tests      | run          | `npm run test:contract`                                        | The web consumes the existing DTOs plus the documented transitions route; the OpenAPI contract still resolves.                                                                                               |
+| 6   | Regression tests    | run          | `npx vitest run tests/domain/run-policy.spec.ts`               | Merge stays fail closed with human approval.                                                                                                                                                                 |
+| 12  | Static analysis     | run          | `npm run typecheck`                                            | Strict TypeScript over the new hook, pages and Playwright specs.                                                                                                                                             |
+| 17  | Usability tests     | run (script) | `docs/usability-review.md`                                     | Moderated think-aloud script with tasks T1–T8, observation sheet and Nielsen heuristic ratings.                                                                                                              |
+| 18  | UI/UX tests         | run          | `npm run test:ui`                                              | Chromium desktop and Pixel 7: complete login→project/story→dispatch→monitoring→approval→merge flow, keyboard skip link, responsive column/overflow checks.                                                   |
+| 18  | Accessibility tests | run          | `npm run test:a11y`                                            | axe (WCAG 2 A/AA, 2.1 A/AA) on login, projects, project and awaiting-approval run pages.                                                                                                                     |
+| 19  | Penetration tests   | run          | `npm run test:security`                                        | The UI hides privileged controls but the API authorization and IDOR matrix remains the authority.                                                                                                            |
+| 20  | Threat modeling     | run          | Design `securityReview`; `git diff --check`; secret inspection | Untrusted agent output is rendered as text only; session stays in the HttpOnly cookie; browser tests use gitignored local credentials; merge keeps an explicit acknowledgement and fail-closed server check. |
 
 Contract-first check: `npm run test:ui` failed before implementation (exit 1, `Error: No tests found`, after Playwright tried to load Vitest specs because no config or `testDir` existed).
 
 Real-artifact evidence (Compose stack at http://127.0.0.1:8080, deterministic fake agent):
+
 - `npm run typecheck` passes.
 - `npm run test:unit` passes: 9 files, 59 tests (merge-policy regression included).
 - `npm run test:contract` passes: 5 files, 32 tests.
@@ -105,3 +107,60 @@ Real-artifact evidence (Compose stack at http://127.0.0.1:8080, deterministic fa
 - `npm run test:a11y` passes: 2 tests (desktop + mobile), axe WCAG 2 A/AA and 2.1 A/AA on login, projects, project and awaiting-approval run pages.
 - `npm run build -w @orbit/web` passes.
 - Deployment gaps found and fixed while driving the real stack: nginx forwarded `$host` without the public port, so the API's same-origin check rejected every browser mutation; the runtime image lacked `git`, so project creation and merge failed with `spawn git ENOENT`.
+
+## Issue #8: automated CI and required quality/security verification
+
+Scope: turn the plan into enforced, pull-request-blocking gates (`.github/workflows/ci.yml`), with deterministic artifacts: static analysis, lint/format, unit/regression, contract/fuzz/property, coverage, mutation, dependency audit, deployment smoke, read-only performance, browser UI and accessibility. The aggregate `ci-required` check is the single protected-branch status.
+
+Documented environment for the latency limits: Linux x86_64 (kernel 7.0.0-1020-azure), 2 vCPU, 7.7 GiB RAM, Node 24.23.0, npm 12.2.3, Docker 29.1.3, and the Compose stack from `compose.yaml` (PostgreSQL 18.1, deterministic fake agent). No live model call, remote target or production credential is used.
+
+| #   | Type                 | Status       | Command or artifact                                                               | Reason                                                                                                                                            |
+| --- | -------------------- | ------------ | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Unit tests           | run          | `npm run test:unit`                                                               | Merge-policy regression plus all existing unit/domain invariants. Enforced at ≤ 10 s in CI.                                                       |
+| 2   | Component tests      | run          | `npm run test:component`                                                          | Real PostgreSQL testcontainer: run queue, worker execution, API membership policy.                                                                |
+| 3   | Functional tests     | run          | `npm run test:functional`                                                         | Real API + bare Git repository: approval-to-merge/push and denial paths.                                                                          |
+| 4   | Contract tests       | run          | `npm run test:contract`                                                           | `fa` argv, OpenAPI refs, DTOs and the `.orbit.yml` fixture corpus.                                                                                |
+| 5   | Acceptance tests     | run          | `npm run test:acceptance`                                                         | `scripts/acceptance.mjs` drives login → project/story → idempotent dispatch → gates/review → human approval → merge over HTTP.                    |
+| 6   | Regression tests     | run          | `npx vitest run tests/domain/run-policy.spec.ts`                                  | The fail-closed, human-approved merge policy. Also mutation-tested.                                                                               |
+| 7   | Smoke tests          | run          | `npm run test:smoke`                                                              | Compose services healthy, migrate exit 0, readiness and web page. Enforced at ≤ 60 s.                                                             |
+| 8   | Fuzz tests           | run          | `npm run test:fuzz`                                                               | Arbitrary chunks through `JsonlParser`/`AgentRecordStream`, DTO and `.orbit.yml` corpora.                                                         |
+| 9   | Property-based tests | run          | `npm run test:property`                                                           | Chunk-boundary invariance, oversized-line recovery, terminal ordering, redaction idempotence, run-state graph properties.                         |
+| 10  | Mutation tests       | run          | `npm run test:mutation`                                                           | Stryker scoped to `packages/core/src/run-policy.ts` and `run-state.ts` (the fail-closed merge core), break threshold 80%.                         |
+| 11  | Formal verification  | skip         | `npm run test:property`                                                           | No TLA/TLC tooling. The run-state property suite checks every status pair exhaustively, which is the same invariant a model checker would assert. |
+| 12  | Static analysis      | run          | `npm run typecheck`                                                               | Strict TypeScript across apps, packages, tests and root configs.                                                                                  |
+| 13  | Lint tests           | run          | `npm run lint`                                                                    | ESLint 9 flat config: JS/TS recommended, React hooks/refresh for the web app.                                                                     |
+| 13  | Formatting           | run          | `npm run format:check`                                                            | Prettier check (`.prettierrc.json`); the repository was normalized once when the gate was introduced.                                             |
+| 14  | Coverage tests       | run          | `npm run test:coverage`                                                           | v8 coverage over all server-side production files; thresholds 80% statements/lines overall and 90% for `run-policy.ts`/`run-state.ts`.            |
+| 15  | Performance tests    | run          | `npm run test:performance`                                                        | Documented 30-user read-only scenario: 30 connections, 10 s per endpoint, 3 s warm-up; p95 < 300 ms and error rate < 1%.                          |
+| 16  | Benchmark tests      | skip         | `npm run test:performance`                                                        | No micro-benchmark baseline exists; the end-to-end read-only scenario is the enforced performance gate.                                           |
+| 17  | Usability tests      | run (script) | `docs/usability-review.md`                                                        | Moderated think-aloud script with tasks T1–T8 and Nielsen ratings.                                                                                |
+| 18  | UI/UX tests          | run          | `npm run test:ui`                                                                 | Chromium desktop + Pixel 7: full login-to-merge workflow, keyboard skip link, responsive layout.                                                  |
+| 18  | Accessibility tests  | run          | `npm run test:a11y`                                                               | axe WCAG 2 A/AA and 2.1 A/AA on login, projects, project and awaiting-approval run pages.                                                         |
+| 19  | Penetration tests    | run          | `npm run test:security`                                                           | Unauthenticated and IDOR matrices, session/logging hygiene, merge authorization, CSRF and login rate limiting.                                    |
+| 20  | Threat modeling      | run          | `THREAT_MODEL.md`; Design `securityReview`; `git diff --check`; secret inspection | Every threat links to a test or an accepted residual risk (`RR-1`…`RR-6`).                                                                        |
+| 21  | Dependency audit     | run          | `npm run audit`                                                                   | `npm audit --audit-level=high`; a high/critical advisory fails CI. Moderate advisories without a non-breaking fix are accepted in `RR-4`.         |
+
+Intentionally skipped types and their replacement evidence:
+
+- **Formal verification (#11)**: replaced by `tests/property/run-state.spec.ts`, which checks every status pair against the declared transition set and asserts terminal states never leave. No model-checking tool is available in this repository.
+- **Benchmark (#16)**: replaced by the end-to-end performance scenario, which measures the real deployed read path (HTTP + session + PostgreSQL) instead of micro-benchmarks.
+
+Real-artifact evidence (all commands run in the documented environment; the Compose stack was running for #5, #7, #15, #17 and #18):
+
+- `npm run typecheck` passes.
+- `npm run lint` passes (0 errors, 3 warnings: the React hooks rule flags data loading in effects).
+- `npm run format:check` passes.
+- `npm run test:unit` passes: 9 files, 61 tests, 6.91 s reported by Vitest (5.6 s wall clock for the Vitest invocation) against the 10 s limit.
+- `npx vitest run tests/domain/run-policy.spec.ts` passes: 13 tests.
+- `npm run test:contract` passes: 5 files, 32 tests.
+- `npm run test:fuzz` passes: 3 files, 6 tests.
+- `npm run test:property` passes: 3 files, 13 tests.
+- `npm run test:coverage` passes: 22 files, 133 tests; statements 87.44% (850/972), lines 91.37% (795/870), branches 75.59%, functions 90.20%; the per-file 90% thresholds for `run-policy.ts` (92.3% statements) and `run-state.ts` (100%) hold.
+- `npm run test:mutation` passes: 99.15% mutation score (run-policy 100%, run-state 98.18%; 116 killed, 1 survived) against the 80% break threshold, in 47 s.
+- `npm run audit` passes: no high or critical advisories (14 moderate ones remain, `RR-4`).
+- `npm run test:smoke` passes against Compose within the 60 s limit.
+- `npm run test:performance` passes: p95 upper bound 235 ms (p97.5 proxy, limit 300 ms), error rate 0.00% (limit 1%), 1135 req/s across `/health/ready`, `/api/auth/me` and `/api/projects`.
+- `npm run test:acceptance` passes against Compose in 2.9 s: idempotent dispatch, gates `security`/`tests`, approved review, human approval, merge, audited transitions.
+- `npm run test:ui` passes: 4 tests (Chromium desktop + Pixel 7) in 36.2 s.
+- `npm run test:a11y` passes: 2 tests in 22.1 s. (One earlier run failed while the 30-connection load test was running concurrently; it passes when run serially, as in the CI deployment job.)
+- CI artifacts: `coverage/` (lcov + summary), `reports/mutation/` (JSON + HTML), `reports/performance.json`, `reports/acceptance.json`, and Playwright traces/screenshots on failure.

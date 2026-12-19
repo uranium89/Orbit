@@ -9,7 +9,7 @@ services:
       # PostgreSQL 18 keeps PGDATA under /var/lib/postgresql/18/docker.
       - postgres-data:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      test: ['CMD-SHELL', 'pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB']
       interval: 3s
       timeout: 3s
       retries: 20
@@ -22,13 +22,13 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    command: ["npm", "run", "db:migrate"]
+    command: ['npm', 'run', 'db:migrate']
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-orbit}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-orbit}
     depends_on:
       postgres:
         condition: service_healthy
-    restart: "no"
+    restart: 'no'
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -38,7 +38,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    command: ["npm", "run", "start", "-w", "@orbit/api"]
+    command: ['npm', 'run', 'start', '-w', '@orbit/api']
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-orbit}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-orbit}
       ORBIT_ADMIN_EMAIL: ${ORBIT_ADMIN_EMAIL:-admin@example.com}
@@ -55,7 +55,13 @@ services:
       migrate:
         condition: service_completed_successfully
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health/ready').then((response) => { if (!response.ok) process.exit(1); }).catch(() => process.exit(1))"]
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3000/health/ready').then((response) => { if (!response.ok) process.exit(1); }).catch(() => process.exit(1))",
+        ]
       interval: 5s
       timeout: 3s
       retries: 20
@@ -71,7 +77,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    command: ["npm", "run", "start", "-w", "@orbit/worker"]
+    command: ['npm', 'run', 'start', '-w', '@orbit/worker']
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-orbit}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-orbit}
       ORBIT_AGENT_MODE: ${ORBIT_AGENT_MODE:-fake}
@@ -84,7 +90,13 @@ services:
       migrate:
         condition: service_completed_successfully
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/health/ready').then((response) => { if (!response.ok) process.exit(1); }).catch(() => process.exit(1))"]
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3001/health/ready').then((response) => { if (!response.ok) process.exit(1); }).catch(() => process.exit(1))",
+        ]
       interval: 5s
       timeout: 3s
       retries: 20
@@ -101,14 +113,14 @@ services:
       context: .
       dockerfile: apps/web/Dockerfile
     ports:
-      - "127.0.0.1:${ORBIT_HTTP_PORT:-8080}:8080"
+      - '127.0.0.1:${ORBIT_HTTP_PORT:-8080}:8080'
     depends_on:
       api:
         condition: service_healthy
       worker:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:8080/health/web"]
+      test: ['CMD', 'wget', '--spider', '-q', 'http://127.0.0.1:8080/health/web']
       interval: 5s
       timeout: 3s
       retries: 12

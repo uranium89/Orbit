@@ -5,8 +5,12 @@ import { apiErrorSchema, projectResponseSchema, storyResponseSchema } from '../.
 import { createProjectAndStory, startTestStack, type TestStack } from '../helpers/stack';
 
 let stack: TestStack;
-beforeAll(async () => { stack = await startTestStack(); }, 60_000);
-afterAll(async () => { await stack?.close(); });
+beforeAll(async () => {
+  stack = await startTestStack();
+}, 60_000);
+afterAll(async () => {
+  await stack?.close();
+});
 
 describe('project and refined-story REST workflow', () => {
   it('creates and retrieves a project and its refined story by id', async () => {
@@ -35,23 +39,62 @@ describe('project and refined-story REST workflow', () => {
     await stack.app.store.addProjectMember(shared.projectId, member.id);
     const memberCookie = await stack.sessionFor('projects-member@example.com');
 
-    expect((await stack.app.inject({ method: 'GET', url: `/api/projects/${shared.projectId}`, cookies: { orbit_session: memberCookie } })).statusCode).toBe(200);
-    expect((await stack.app.inject({ method: 'GET', url: `/api/projects/${shared.projectId}/stories/${shared.storyId}`, cookies: { orbit_session: memberCookie } })).statusCode).toBe(200);
-    expect((await stack.app.inject({ method: 'GET', url: `/api/projects/${privateProject.projectId}`, cookies: { orbit_session: memberCookie } })).statusCode).toBe(404);
-    expect((await stack.app.inject({ method: 'GET', url: `/api/projects/${privateProject.projectId}/stories/${privateProject.storyId}`, cookies: { orbit_session: memberCookie } })).statusCode).toBe(404);
-    expect((await stack.app.inject({ method: 'GET', url: `/api/projects/${shared.projectId}/config`, cookies: { orbit_session: memberCookie } })).statusCode).toBe(200);
+    expect((await stack.app.inject({ method: 'GET', url: `/api/projects/${shared.projectId}`, cookies: { orbit_session: memberCookie } })).statusCode).toBe(
+      200,
+    );
+    expect(
+      (await stack.app.inject({ method: 'GET', url: `/api/projects/${shared.projectId}/stories/${shared.storyId}`, cookies: { orbit_session: memberCookie } }))
+        .statusCode,
+    ).toBe(200);
+    expect(
+      (await stack.app.inject({ method: 'GET', url: `/api/projects/${privateProject.projectId}`, cookies: { orbit_session: memberCookie } })).statusCode,
+    ).toBe(404);
+    expect(
+      (
+        await stack.app.inject({
+          method: 'GET',
+          url: `/api/projects/${privateProject.projectId}/stories/${privateProject.storyId}`,
+          cookies: { orbit_session: memberCookie },
+        })
+      ).statusCode,
+    ).toBe(404);
+    expect(
+      (await stack.app.inject({ method: 'GET', url: `/api/projects/${shared.projectId}/config`, cookies: { orbit_session: memberCookie } })).statusCode,
+    ).toBe(200);
 
     // Joining the second project must not make the first project's path accept its story id.
     await stack.app.store.addProjectMember(privateProject.projectId, member.id);
-    expect((await stack.app.inject({ method: 'GET', url: `/api/projects/${privateProject.projectId}/stories/${privateProject.storyId}`, cookies: { orbit_session: memberCookie } })).statusCode).toBe(200);
-    const swapped = await stack.app.inject({ method: 'GET', url: `/api/projects/${shared.projectId}/stories/${privateProject.storyId}`, cookies: { orbit_session: memberCookie } });
+    expect(
+      (
+        await stack.app.inject({
+          method: 'GET',
+          url: `/api/projects/${privateProject.projectId}/stories/${privateProject.storyId}`,
+          cookies: { orbit_session: memberCookie },
+        })
+      ).statusCode,
+    ).toBe(200);
+    const swapped = await stack.app.inject({
+      method: 'GET',
+      url: `/api/projects/${shared.projectId}/stories/${privateProject.storyId}`,
+      cookies: { orbit_session: memberCookie },
+    });
     expect(swapped.statusCode).toBe(404);
     expect(swapped.json()).toEqual({ error: { code: 'NOT_FOUND', message: 'Resource not found.' } });
 
     await stack.app.store.ensureUser('projects-outsider@example.com', await hashPassword('outsider-test-password'));
     const outsiderCookie = await stack.sessionFor('projects-outsider@example.com');
-    expect((await stack.app.inject({ method: 'GET', url: `/api/projects/${shared.projectId}/config`, cookies: { orbit_session: outsiderCookie } })).statusCode).toBe(404);
-    expect((await stack.app.inject({ method: 'GET', url: `/api/projects/${shared.projectId}/stories/${shared.storyId}`, cookies: { orbit_session: outsiderCookie } })).statusCode).toBe(404);
+    expect(
+      (await stack.app.inject({ method: 'GET', url: `/api/projects/${shared.projectId}/config`, cookies: { orbit_session: outsiderCookie } })).statusCode,
+    ).toBe(404);
+    expect(
+      (
+        await stack.app.inject({
+          method: 'GET',
+          url: `/api/projects/${shared.projectId}/stories/${shared.storyId}`,
+          cookies: { orbit_session: outsiderCookie },
+        })
+      ).statusCode,
+    ).toBe(404);
   });
 
   it('returns one consistent validation error shape and writes nothing', async () => {

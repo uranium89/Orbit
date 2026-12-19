@@ -8,14 +8,22 @@ import { branchHead, gitEnvironment } from '../../packages/database/src/git';
 import { adminEmail, commitRepositoryFile, createProjectAndStory, startTestStack, type TestStack } from '../helpers/stack';
 
 let stack: TestStack;
-beforeAll(async () => { stack = await startTestStack(); }, 60_000);
-afterAll(async () => { await stack?.close(); });
+beforeAll(async () => {
+  stack = await startTestStack();
+}, 60_000);
+afterAll(async () => {
+  await stack?.close();
+});
 
 async function readyRun() {
   const cookie = await stack.sessionFor(adminEmail);
   const { projectId, storyId } = await createProjectAndStory(stack, cookie);
   const { run } = await stack.app.store.createRun({
-    id: randomUUID(), projectId, storyId, idempotencyKey: randomUUID(), actor: { type: 'user', id: 'security-tester' },
+    id: randomUUID(),
+    projectId,
+    storyId,
+    idempotencyKey: randomUUID(),
+    actor: { type: 'user', id: 'security-tester' },
   });
   expect(await runWorkerOnce(stack.app.store, new FakeAgentAdapter(), `worker-${run.id.slice(0, 8)}`, 30_000, 60)).toBe(true);
   const stored = (await stack.app.store.getRun(run.id))!;
@@ -102,8 +110,22 @@ describe('merge authorization security', () => {
       GIT_ASKPASS: '/tmp/evil-askpass',
       SSH_AUTH_SOCK: '/tmp/agent.sock',
     });
-    expect(environment).toMatchObject({ PATH: '/usr/bin', HOME: '/home/developer', GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' });
-    expect(Object.keys(environment).sort()).toEqual(['GIT_ASKPASS', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM', 'GIT_TERMINAL_PROMPT', 'HOME', 'PATH', 'SSH_ASKPASS']);
+    expect(environment).toMatchObject({
+      PATH: '/usr/bin',
+      HOME: '/home/developer',
+      GIT_TERMINAL_PROMPT: '0',
+      GIT_CONFIG_NOSYSTEM: '1',
+      GIT_CONFIG_GLOBAL: '/dev/null',
+    });
+    expect(Object.keys(environment).sort()).toEqual([
+      'GIT_ASKPASS',
+      'GIT_CONFIG_GLOBAL',
+      'GIT_CONFIG_NOSYSTEM',
+      'GIT_TERMINAL_PROMPT',
+      'HOME',
+      'PATH',
+      'SSH_ASKPASS',
+    ]);
     const serialized = JSON.stringify(environment);
     expect(serialized).not.toContain('database-password');
     expect(serialized).not.toContain('ambient-github-credential');

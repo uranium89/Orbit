@@ -92,12 +92,7 @@ export interface ResourceLimitOptions {
 
 export function resourceLimitArgs(options: ResourceLimitOptions): string[] {
   const cpuSeconds = Math.max(1, Math.ceil(options.timeoutMs / 1_000));
-  return [
-    `--cpu=${cpuSeconds}`,
-    `--fsize=${options.maxFileBytes ?? 64 * 1024 * 1024}`,
-    `--nofile=${options.maxOpenFiles ?? 1_024}`,
-    '--core=0',
-  ];
+  return [`--cpu=${cpuSeconds}`, `--fsize=${options.maxFileBytes ?? 64 * 1024 * 1024}`, `--nofile=${options.maxOpenFiles ?? 1_024}`, '--core=0'];
 }
 
 /**

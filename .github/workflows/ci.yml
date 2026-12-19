@@ -1,0 +1,195 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Least privilege: the pipeline only reads the checkout and uploads artifacts.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CI: 'true'
+  NODE_VERSION: '24'
+
+jobs:
+  static:
+    name: typecheck / lint / format
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run format:check
+
+  unit:
+    name: unit + merge-policy regression
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - name: 'Unit suite (documented limit: 10s)'
+        run: |
+          start=$(date +%s%N)
+          npx vitest run tests/unit tests/domain
+          elapsed_ms=$(( ($(date +%s%N) - start) / 1000000 ))
+          echo "Unit suite duration: ${elapsed_ms}ms (limit 10000ms)"
+          if [ "$elapsed_ms" -gt 10000 ]; then
+            echo "::error::Unit suite exceeded the documented 10s limit"
+            exit 1
+          fi
+      - name: Merge-policy regression
+        run: npx vitest run tests/domain/run-policy.spec.ts
+
+  contract:
+    name: contract / fuzz / property
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - run: npm run test:contract
+      - run: npm run test:fuzz
+      - run: npm run test:property
+
+  integration:
+    name: component / functional / security + coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - name: Coverage gate (statements >= 80%, run-policy/run-state >= 90%)
+        run: npm run test:coverage
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: coverage/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  mutation:
+    name: core mutation (score >= 80%)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - run: npm run test:mutation
+      - name: Upload mutation report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mutation
+          path: reports/mutation/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  audit:
+    name: dependency audit (high severity)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - run: npm run audit
+
+  deployment:
+    name: compose smoke / performance / UI / a11y
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - name: Generate ephemeral local credentials (never committed or printed)
+        run: |
+          cat > .env <<EOF
+          POSTGRES_USER=orbit
+          POSTGRES_PASSWORD=$(openssl rand -hex 24)
+          POSTGRES_DB=orbit
+          ORBIT_ADMIN_EMAIL=admin@example.com
+          ORBIT_ADMIN_PASSWORD=$(openssl rand -hex 16)
+          ORBIT_SESSION_SECRET=$(openssl rand -hex 32)
+          ORBIT_AGENT_MODE=fake
+          ORBIT_HTTP_PORT=8080
+          EOF
+      - name: Start the stack
+        run: docker compose up --build -d
+      - name: 'Smoke (documented limit: 60s)'
+        run: npm run test:smoke
+      - name: Read-only performance scenario (30 users, p95 < 300ms, errors < 1%)
+        run: npm run test:performance
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Browser workflow
+        run: npm run test:ui
+      - name: Accessibility (axe)
+        run: npm run test:a11y
+      - name: Upload deployment reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: deployment-reports
+          path: |
+            reports/performance.json
+            reports/acceptance.json
+            playwright-report/
+            test-results/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Compose logs on failure
+        if: failure()
+        run: docker compose logs --no-color
+      - name: Stop the stack
+        if: always()
+        run: docker compose down -v
+
+  required:
+    name: ci-required
+    # Single aggregate check to configure as the protected-branch required status:
+    # it only passes when every quality and security gate passed.
+    if: always()
+    needs: [static, unit, contract, integration, mutation, audit, deployment]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail when any required gate failed or was cancelled
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1

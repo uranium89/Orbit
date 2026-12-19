@@ -52,21 +52,21 @@ Orbit is a strict TypeScript npm-workspaces monorepo. This foundation provides t
 
 Compose reads `.env` automatically. Missing required values fail interpolation before containers start; invalid API/worker values fail process startup with the environment variable name and validation reason. Secret values are not included in validation errors.
 
-| Variable | Required | Default | Constraint |
-| --- | --- | --- | --- |
-| `POSTGRES_USER` | no | `orbit` | PostgreSQL role name |
-| `POSTGRES_PASSWORD` | yes | none | At least 12 characters; URL-safe for Compose |
-| `POSTGRES_DB` | no | `orbit` | PostgreSQL database name |
-| `ORBIT_ADMIN_EMAIL` | no | `admin@example.com` | Valid email |
-| `ORBIT_ADMIN_PASSWORD` | yes | none | 12–1024 characters |
-| `ORBIT_SESSION_SECRET` | yes | none | 32–1024 characters |
-| `ORBIT_HTTP_PORT` | no | `8080` | Host port for web |
-| `ORBIT_AGENT_MODE` | no | `fake` | Existing adapter selector; agent execution is outside this foundation |
-| `ORBIT_POLL_INTERVAL_MS` | no | `250` | Worker queue poll interval, 50–60000 ms |
-| `ORBIT_RUN_TIMEOUT_MS` | no | `120000` | Worker agent timeout, 1000–600000 ms |
-| `ORBIT_LEASE_SECONDS` | no | `120` | Worker run lease duration (heartbeat renews it), 5–3600 s |
-| `ORBIT_WORKER_HEALTH_PORT` | no | `3001` | Internal worker health port |
-| `COOKIE_SECURE` | no | `false` | Set to `true` only when serving over HTTPS |
+| Variable                   | Required | Default             | Constraint                                                            |
+| -------------------------- | -------- | ------------------- | --------------------------------------------------------------------- |
+| `POSTGRES_USER`            | no       | `orbit`             | PostgreSQL role name                                                  |
+| `POSTGRES_PASSWORD`        | yes      | none                | At least 12 characters; URL-safe for Compose                          |
+| `POSTGRES_DB`              | no       | `orbit`             | PostgreSQL database name                                              |
+| `ORBIT_ADMIN_EMAIL`        | no       | `admin@example.com` | Valid email                                                           |
+| `ORBIT_ADMIN_PASSWORD`     | yes      | none                | 12–1024 characters                                                    |
+| `ORBIT_SESSION_SECRET`     | yes      | none                | 32–1024 characters                                                    |
+| `ORBIT_HTTP_PORT`          | no       | `8080`              | Host port for web                                                     |
+| `ORBIT_AGENT_MODE`         | no       | `fake`              | Existing adapter selector; agent execution is outside this foundation |
+| `ORBIT_POLL_INTERVAL_MS`   | no       | `250`               | Worker queue poll interval, 50–60000 ms                               |
+| `ORBIT_RUN_TIMEOUT_MS`     | no       | `120000`            | Worker agent timeout, 1000–600000 ms                                  |
+| `ORBIT_LEASE_SECONDS`      | no       | `120`               | Worker run lease duration (heartbeat renews it), 5–3600 s             |
+| `ORBIT_WORKER_HEALTH_PORT` | no       | `3001`              | Internal worker health port                                           |
+| `COOKIE_SECURE`            | no       | `false`             | Set to `true` only when serving over HTTPS                            |
 
 The Compose file constructs internal `DATABASE_URL` values. API listens internally on port `3000`; worker health listens internally on `3001`. Only web is published to the host, on `127.0.0.1` by default. For smoke against a different address, set `ORBIT_BASE_URL`; set `ORBIT_HTTP_PORT` in the shell as well when using a non-default published port.
 
@@ -85,9 +85,9 @@ Every managed repository is seeded with a versioned `.orbit.yml`, validated by `
 ```yaml
 version: 1
 gates:
-  - id: tests          # unique; lowercase letters, digits and hyphens
+  - id: tests # unique; lowercase letters, digits and hyphens
     command: node --test
-    timeoutMs: 30000   # optional; 1000..300000, default 30000
+    timeoutMs: 30000 # optional; 1000..300000, default 30000
 ```
 
 The contract is strict: 1–10 gates, at most 64 KiB, bounded YAML aliases, and no unknown keys. `GET /api/projects/{projectId}/config` returns the validated configuration from the project's default branch (`400 ORBIT_CONFIG_INVALID` or `ORBIT_CONFIG_TOO_LARGE`, `404 ORBIT_CONFIG_NOT_FOUND`). `safeParseOrbitConfig` exposes structured errors for non-throwing boundaries, and the worker uses the same parser before running gates.
@@ -126,18 +126,18 @@ Add future migrations as new sorted `.sql` files; do not edit a migration after 
 
 ## Health and verification
 
-| Surface | Endpoint/check | Meaning |
-| --- | --- | --- |
-| PostgreSQL | `pg_isready` | Accepting database connections |
-| API | `GET /health/live` | HTTP process is live; no database required |
-| API | `GET /health/ready` | `SELECT 1` succeeds against PostgreSQL |
-| Worker | `GET /health/ready` on internal port 3001 | Worker HTTP process and PostgreSQL are ready |
-| Web | `GET /health/web` on internal port 8080 | Nginx is serving the web container |
+| Surface    | Endpoint/check                            | Meaning                                      |
+| ---------- | ----------------------------------------- | -------------------------------------------- |
+| PostgreSQL | `pg_isready`                              | Accepting database connections               |
+| API        | `GET /health/live`                        | HTTP process is live; no database required   |
+| API        | `GET /health/ready`                       | `SELECT 1` succeeds against PostgreSQL       |
+| Worker     | `GET /health/ready` on internal port 3001 | Worker HTTP process and PostgreSQL are ready |
+| Web        | `GET /health/web` on internal port 8080   | Nginx is serving the web container           |
 
 Web proxies `/health/*` and `/api/*` to API, so browser and smoke requests use the same published origin. A successful readiness response is:
 
 ```json
-{"status":"ready","database":"connected"}
+{ "status": "ready", "database": "connected" }
 ```
 
 Run the repository checks with:
@@ -145,16 +145,40 @@ Run the repository checks with:
 ```sh
 npm ci
 npm run typecheck
+npm run lint
+npm run format:check
 npm run test:unit
 ```
 
-The real-PostgreSQL component and deployment checks are:
+The real-PostgreSQL and deployment checks are:
 
 ```sh
-npm run test:component
+npm run test:coverage   # component + functional + security suites with thresholds
 npm run test:contract
-npm run test:smoke
+npm run test:smoke      # needs the Compose stack
 ```
+
+### Quality gates and CI
+
+`.github/workflows/ci.yml` runs the same gates on every pull request and on `main`:
+
+| Gate               | Command                                                               | Fails when                                                                      |
+| ------------------ | --------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Static analysis    | `npm run typecheck`                                                   | Any strict TypeScript error                                                     |
+| Lint               | `npm run lint`                                                        | Any ESLint error                                                                |
+| Format             | `npm run format:check`                                                | A file is not Prettier-formatted                                                |
+| Unit + regression  | `npm run test:unit`, `npx vitest run tests/domain/run-policy.spec.ts` | Any unit or merge-policy failure (documented limit: 10 s)                       |
+| Contract/fuzz/prop | `npm run test:contract`, `test:fuzz`, `test:property`                 | A parser, contract or property invariant fails                                  |
+| Coverage           | `npm run test:coverage`                                               | Statements < 80% overall, or < 90% for `run-policy.ts` / `run-state.ts`         |
+| Mutation           | `npm run test:mutation`                                               | Scoped core mutation score < 80%                                                |
+| Dependency audit   | `npm run audit`                                                       | Any high or critical advisory                                                   |
+| Deployment         | `npm run test:smoke`, `test:performance`, `test:ui`, `test:a11y`      | Smoke > 60 s, p95 ≥ 300 ms or error rate ≥ 1%, browser or accessibility failure |
+
+The aggregate check `ci-required` is the one to require on a protected branch: it only passes when every job above passed. Artifacts (`coverage/`, `reports/mutation/`, `reports/performance.json`, `reports/acceptance.json`, and Playwright traces on failure) are uploaded per run. The pipeline uses no repository secret: the deployment job generates ephemeral credentials into the gitignored `.env`.
+
+The read-only performance scenario (`scripts/performance.mjs`) runs 30 concurrent users for 10 s per endpoint against `/health/ready`, `/api/auth/me` and `/api/projects`, after a 3 s warm-up. autocannon exposes p97.5 rather than p95; because p97.5 ≥ p95, gating on p97.5 proves the p95 < 300 ms requirement. The documented environment is Linux x86_64, Node 24, Docker 29 and the Compose stack from `compose.yaml`.
+
+The threat model and its test mapping live in [`THREAT_MODEL.md`](./THREAT_MODEL.md); `TEST_PLAN.md` records every test type with its status and evidence.
 
 ### Browser workflow tests
 
