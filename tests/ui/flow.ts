@@ -1,0 +1,88 @@
+import { expect, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+/**
+ * Local Compose credentials come from the gitignored .env file. CI injects the
+ * same variables into the environment; no credential is ever hardcoded here.
+ */
+function readDotEnv(): Record<string, string> {
+  try {
+    const values: Record<string, string> = {};
+    for (const line of readFileSync(resolve(process.cwd(), '.env'), 'utf8').split('\n')) {
+      const match = /^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/.exec(line);
+      if (!match) continue;
+      const [, key, rawValue] = match;
+      if (key && rawValue !== undefined && rawValue !== '') values[key] = rawValue.replace(/^['"]|['"]$/g, '');
+    }
+    return values;
+  } catch {
+    return {};
+  }
+}
+
+const dotEnv = readDotEnv();
+
+export const adminEmail = process.env.ORBIT_ADMIN_EMAIL ?? dotEnv.ORBIT_ADMIN_EMAIL ?? 'admin@example.com';
+export const adminPassword = process.env.ORBIT_ADMIN_PASSWORD ?? dotEnv.ORBIT_ADMIN_PASSWORD;
+export const webPort = process.env.ORBIT_HTTP_PORT ?? dotEnv.ORBIT_HTTP_PORT ?? '8080';
+
+export function uniqueName(prefix: string): string {
+  return `${prefix} ${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function requirePassword(): string {
+  if (!adminPassword) throw new Error('Set ORBIT_ADMIN_PASSWORD (or put it in .env) before running browser tests.');
+  return adminPassword;
+}
+
+export async function login(page: Page): Promise<void> {
+  await page.goto('/');
+  await page.getByLabel('Email').fill(adminEmail);
+  await page.getByLabel('Password').fill(requirePassword());
+  await page.getByRole('button', { name: 'Sign in' }).click();
+
+  const projectsHeading = page.getByRole('heading', { name: 'Projects', level: 1 });
+  try {
+    await expect(projectsHeading).toBeVisible({ timeout: 10_000 });
+  } catch {
+    // The API rate-limits logins per address; wait out the window and retry once.
+    const alert = page.getByRole('alert');
+    if (!(await alert.isVisible().catch(() => false)) || !/429|too many/i.test(await alert.innerText())) throw new Error('Login did not reach the projects page.');
+    await page.waitForTimeout(61_000);
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await expect(projectsHeading).toBeVisible();
+  }
+}
+
+export async function createProject(page: Page, name: string): Promise<void> {
+  await page.goto('/#/projects');
+  await page.getByLabel('New project').fill(name);
+  await page.getByRole('button', { name: 'Create project' }).click();
+  await page.getByRole('link', { name: new RegExp(name) }).first().click();
+  await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible();
+}
+
+export async function createStory(page: Page, story: { title: string; description: string; criteria: string }): Promise<void> {
+  await page.getByLabel('Title').fill(story.title);
+  await page.getByLabel('Description').fill(story.description);
+  await page.getByLabel('Acceptance criteria').fill(story.criteria);
+  await page.getByRole('button', { name: 'Create story' }).click();
+  await expect(page.getByRole('heading', { name: story.title, level: 3 })).toBeVisible();
+}
+
+export async function dispatchStory(page: Page, storyTitle: string): Promise<void> {
+  const story = page.locator('.story').filter({ hasText: storyTitle });
+  await story.getByRole('button', { name: 'Dispatch run' }).click();
+  await expect(page.getByRole('heading', { name: /^Run /, level: 1 })).toBeVisible();
+}
+
+/** Waits for the fake agent to finish the gates and independent review. */
+export async function waitForApproval(page: Page): Promise<void> {
+  await expect(page.locator('.run-meta .badge')).toContainText('awaiting approval', { timeout: 150_000 });
+}
+
+export async function expectNoHorizontalOverflow(page: Page): Promise<void> {
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow, 'page should not scroll horizontally').toBeLessThanOrEqual(1);
+}

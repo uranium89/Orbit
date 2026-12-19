@@ -156,6 +156,19 @@ npm run test:contract
 npm run test:smoke
 ```
 
+### Browser workflow tests
+
+The web workflow (login, project/story creation, dispatch, live monitoring, gate/review/diff inspection, human approval and merge) is tested in a real browser against the Compose stack with the deterministic fake agent:
+
+```sh
+npx playwright install chromium   # once per machine
+docker compose up --build -d
+npm run test:ui                   # Chromium desktop + mobile
+npm run test:a11y                 # axe checks on the critical pages
+```
+
+The tests read `ORBIT_ADMIN_EMAIL`/`ORBIT_ADMIN_PASSWORD` from the environment or the gitignored `.env`, and `ORBIT_BASE_URL` defaults to `http://127.0.0.1:8080`. They create their own throwaway projects and never use production data. `docs/usability-review.md` contains the moderated Nielsen/usability script that complements the automated checks.
+
 ## Local security boundaries
 
 - PostgreSQL, API, and worker have no host-published ports; web is the only ingress and binds to `127.0.0.1` by default.

@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
 import { api } from './api';
+import './styles.css';
 import { LoginPage } from './pages/LoginPage';
 import { ProjectPage } from './pages/ProjectPage';
 import { ProjectsPage } from './pages/ProjectsPage';
@@ -23,11 +24,12 @@ function App() {
     navigate('/projects');
   }
 
-  if (user === undefined) return <main><p className="muted">Checking your session…</p></main>;
+  if (user === undefined) return <main><p className="muted" role="status">Checking your session…</p></main>;
   if (user === null) return <LoginPage onLogin={setUser} />;
 
   return (
     <>
+      <a className="skip-link" href="#main-content">Skip to main content</a>
       <header className="app-bar">
         <a className="wordmark" href="#/projects">Orbit</a>
         <nav aria-label="Account">
@@ -35,7 +37,7 @@ function App() {
           <button className="secondary" onClick={() => void logout()}>Sign out</button>
         </nav>
       </header>
-      <main>
+      <main id="main-content" tabIndex={-1}>
         {route.name === 'projects' && <ProjectsPage />}
         {route.name === 'project' && <ProjectPage projectId={route.id} />}
         {route.name === 'run' && <RunPage runId={route.id} currentUserId={user.id} />}

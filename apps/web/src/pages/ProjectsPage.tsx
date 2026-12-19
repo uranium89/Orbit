@@ -13,6 +13,7 @@ export function ProjectsPage() {
   const load = useCallback(async () => {
     try {
       setProjects((await api.projects()).projects);
+      setError(null);
     } catch (cause) {
       setError(errorMessage(cause));
     }
@@ -44,7 +45,7 @@ export function ProjectsPage() {
         <p className="muted">Each project owns one managed repository. Runs branch from main and wait for your approval.</p>
       </header>
 
-      <form className="inline-form" onSubmit={(event) => void create(event)}>
+      <form className="inline-form" onSubmit={(event) => void create(event)} aria-describedby={error ? 'projects-error' : undefined}>
         <label htmlFor="project-name">New project</label>
         <input
           id="project-name"
@@ -60,10 +61,15 @@ export function ProjectsPage() {
         </button>
       </form>
 
-      {error && <p className="form-error" role="alert">{error}</p>}
+      {error && (
+        <div id="projects-error">
+          <p className="form-error" role="alert">{error}</p>
+          <button className="secondary" onClick={() => void load()}>Try again</button>
+        </div>
+      )}
 
       {projects === null ? (
-        <p className="muted">Loading projects…</p>
+        <p className="muted" role="status">Loading projects…</p>
       ) : projects.length === 0 ? (
         <p className="empty">No projects yet. Create one above to give runs a repository.</p>
       ) : (

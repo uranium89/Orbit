@@ -30,6 +30,7 @@ export function ProjectPage({ projectId }: { projectId: string }) {
       setProject(projects.projects.find((entry) => entry.id === projectId) ?? null);
       setStories(storyList.stories);
       setRuns(runList.runs);
+      setError(null);
     } catch (cause) {
       setError(errorMessage(cause));
     }
@@ -78,13 +79,21 @@ export function ProjectPage({ projectId }: { projectId: string }) {
         <p className="muted">A story becomes a run. The worker isolates the change, runs the gates and leaves the evidence for you.</p>
       </header>
 
-      {error && <p className="form-error" role="alert">{error}</p>}
+      {error && (
+        <div>
+          <p className="form-error" role="alert">{error}</p>
+          <button className="secondary" onClick={() => void load()}>Try again</button>
+        </div>
+      )}
+      <p className="sr-only" role="status" aria-live="polite">
+        {pendingStory ? 'Dispatching a run…' : stories ? `${stories.length} stories and ${runs?.length ?? 0} runs loaded.` : 'Loading the project…'}
+      </p>
 
       <div className="project-grid">
         <section className="panel" aria-labelledby="stories-title">
           <h2 id="stories-title">Stories</h2>
           {stories === null ? (
-            <p className="muted">Loading stories…</p>
+            <p className="muted" role="status">Loading stories…</p>
           ) : stories.length === 0 ? (
             <p className="muted">No stories yet. Write the first one below.</p>
           ) : (
@@ -156,7 +165,7 @@ export function ProjectPage({ projectId }: { projectId: string }) {
       <section className="panel" aria-labelledby="runs-title">
         <h2 id="runs-title">Runs</h2>
         {runs === null ? (
-          <p className="muted">Loading runs…</p>
+          <p className="muted" role="status">Loading runs…</p>
         ) : runs.length === 0 ? (
           <p className="muted">No runs yet. Dispatch a story to start one.</p>
         ) : (
@@ -168,8 +177,10 @@ export function ProjectPage({ projectId }: { projectId: string }) {
                   <span className="mono">{shortSha(run.commitSha)}</span>
                   <span className="muted">{run.branchName}</span>
                   <span className="muted">attempt {run.attempt} of {run.maxAttempts}</span>
+                  {run.error && <span className="badge badge-danger">retry or failure recorded</span>}
                   <span className="muted">{formatDate(run.createdAt)}</span>
                 </a>
+                {run.error && <p className="form-error">{run.error}</p>}
               </li>
             ))}
           </ul>
