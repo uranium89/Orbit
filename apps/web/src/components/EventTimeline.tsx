@@ -18,7 +18,7 @@ export function EventTimeline({ events }: { events: RunEventDto[] }) {
       {events.length === 0 ? (
         <p className="muted">Waiting for the first event. The worker streams progress here.</p>
       ) : (
-        <ol className="timeline" role="log" aria-live="polite">
+        <ol className="timeline" aria-live="polite">
           {events.map((event) => {
             const summary = summarize(event);
             return (

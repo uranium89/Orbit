@@ -73,3 +73,35 @@ Real-artifact evidence:
 - `npm run test:functional` passes against a real PostgreSQL testcontainer: 3 files, 8 tests.
 - `npm run test:security` passes against a real PostgreSQL testcontainer: 2 files, 9 tests.
 - `npm run build -w @orbit/web` passes.
+
+## Issue #7: responsive login-to-approval web workflow
+
+Scope: the browser workflow from login through project/story creation, dispatch, live run monitoring (retries, failures, reconnects), gate/review/exact-diff inspection, explicit human approval and the separate merge action; responsive desktop/mobile layout, keyboard operation, loading/empty/error states, accessible status updates, unauthorized states, and the moderated usability script.
+
+| # | Type | Status | Command or artifact | Reason |
+| --- | --- | --- | --- | --- |
+| 1 | Unit tests | run | `npm run test:unit` | Existing domain/unit invariants, including the merge-policy regression, still pass. |
+| 2 | Component tests | run | `npm run test:component` | The fake agent still drives a run through gates and review to `AWAITING_APPROVAL`; the browser flow relies on it. |
+| 3 | Functional tests | run | `npm run test:functional` | Authenticated sharing/denial behavior unchanged. |
+| 4 | Contract tests | run | `npm run test:contract` | The web consumes the existing DTOs plus the documented transitions route; the OpenAPI contract still resolves. |
+| 6 | Regression tests | run | `npx vitest run tests/domain/run-policy.spec.ts` | Merge stays fail closed with human approval. |
+| 12 | Static analysis | run | `npm run typecheck` | Strict TypeScript over the new hook, pages and Playwright specs. |
+| 17 | Usability tests | run (script) | `docs/usability-review.md` | Moderated think-aloud script with tasks T1–T8, observation sheet and Nielsen heuristic ratings. |
+| 18 | UI/UX tests | run | `npm run test:ui` | Chromium desktop and Pixel 7: complete login→project/story→dispatch→monitoring→approval→merge flow, keyboard skip link, responsive column/overflow checks. |
+| 18 | Accessibility tests | run | `npm run test:a11y` | axe (WCAG 2 A/AA, 2.1 A/AA) on login, projects, project and awaiting-approval run pages. |
+| 19 | Penetration tests | run | `npm run test:security` | The UI hides privileged controls but the API authorization and IDOR matrix remains the authority. |
+| 20 | Threat modeling | run | Design `securityReview`; `git diff --check`; secret inspection | Untrusted agent output is rendered as text only; session stays in the HttpOnly cookie; browser tests use gitignored local credentials; merge keeps an explicit acknowledgement and fail-closed server check. |
+
+Contract-first check: `npm run test:ui` failed before implementation (exit 1, `Error: No tests found`, after Playwright tried to load Vitest specs because no config or `testDir` existed).
+
+Real-artifact evidence (Compose stack at http://127.0.0.1:8080, deterministic fake agent):
+- `npm run typecheck` passes.
+- `npm run test:unit` passes: 9 files, 59 tests (merge-policy regression included).
+- `npm run test:contract` passes: 5 files, 32 tests.
+- `npm run test:component` passes against a real PostgreSQL testcontainer: 3 files, 22 tests.
+- `npm run test:functional` passes against a real PostgreSQL testcontainer: 3 files, 8 tests.
+- `npm run test:security` passes against a real PostgreSQL testcontainer: 2 files, 9 tests.
+- `npm run test:ui` passes in a real browser against Compose: 4 tests (Chromium desktop + Pixel 7) covering login, project/story creation, dispatch, live monitoring, gates/review/diff, approval, merge, keyboard skip link and no horizontal overflow.
+- `npm run test:a11y` passes: 2 tests (desktop + mobile), axe WCAG 2 A/AA and 2.1 A/AA on login, projects, project and awaiting-approval run pages.
+- `npm run build -w @orbit/web` passes.
+- Deployment gaps found and fixed while driving the real stack: nginx forwarded `$host` without the public port, so the API's same-origin check rejected every browser mutation; the runtime image lacked `git`, so project creation and merge failed with `spawn git ENOENT`.
