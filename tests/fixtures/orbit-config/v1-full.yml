@@ -1,0 +1,8 @@
+version: 1
+gates:
+  - id: unit-tests
+    command: npm run test:unit
+    timeoutMs: 60000
+  - id: security
+    command: node scripts/security-check.mjs
+    timeoutMs: 120000

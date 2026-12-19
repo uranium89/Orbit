@@ -75,6 +75,22 @@ The API bootstraps the configured admin user at startup; there is no public regi
 
 Project access is governed by `project_members`. Creating a project records its creator as the owner member, and the migration backfills existing project owners. Every project, story, run, event, evidence, approval, and merge route resolves the requested identifier through that membership policy; a non-member receives the same `404` as a missing resource. Approval and merge mutations re-check membership inside their database transactions. The merge remains fail closed and still requires the recorded human approval.
 
+## Projects, stories and `.orbit.yml`
+
+`POST /api/projects` creates a project together with its managed Git repository. `GET /api/projects/{projectId}` and `GET /api/projects/{projectId}/stories/{storyId}` return only resources visible through `project_members`; a nested story id is resolved through its path project, so swapping ids across projects is a uniform `404`. Creating a story stores the refined form (title, description, acceptance criteria) in `refinedStory`.
+
+Every managed repository is seeded with a versioned `.orbit.yml`, validated by `parseOrbitConfig` in `packages/contracts`:
+
+```yaml
+version: 1
+gates:
+  - id: tests          # unique; lowercase letters, digits and hyphens
+    command: node --test
+    timeoutMs: 30000   # optional; 1000..300000, default 30000
+```
+
+The contract is strict: 1–10 gates, at most 64 KiB, bounded YAML aliases, and no unknown keys. `GET /api/projects/{projectId}/config` returns the validated configuration from the project's default branch (`400 ORBIT_CONFIG_INVALID` or `ORBIT_CONFIG_TOO_LARGE`, `404 ORBIT_CONFIG_NOT_FOUND`). `safeParseOrbitConfig` exposes structured errors for non-throwing boundaries, and the worker uses the same parser before running gates.
+
 ## Migrations
 
 Versioned SQL files live in `packages/database/migrations/`. `OrbitStore.migrate()` records applied filenames in `schema_migrations`, uses the existing PostgreSQL advisory lock, and applies each new file in a transaction. Startup migration is idempotent.

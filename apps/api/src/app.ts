@@ -2,8 +2,8 @@ import cookie from '@fastify/cookie';
 import rateLimit from '@fastify/rate-limit';
 import { randomUUID } from 'node:crypto';
 import Fastify, { type FastifyInstance } from 'fastify';
-import { approvalRequestSchema, idempotencyKeySchema, loginRequestSchema, mergeRequestSchema, openApiDocument, projectRequestSchema, storyRequestSchema, type RunEventDto } from '@orbit/contracts';
-import { createManagedRepository, OrbitStore } from '@orbit/database';
+import { approvalRequestSchema, idempotencyKeySchema, loginRequestSchema, mergeRequestSchema, openApiDocument, OrbitConfigError, projectRequestSchema, storyRequestSchema, type RunEventDto } from '@orbit/contracts';
+import { createManagedRepository, OrbitStore, removeManagedRepository } from '@orbit/database';
 import { ZodError, z } from 'zod';
 
 import { hashPassword, verifyPassword } from './auth/password.ts';
@@ -12,6 +12,7 @@ import { SESSION_TTL_SECONDS, createSessionToken, hashSessionToken, sessionCooki
 import type { AppConfig } from './config.ts';
 import { publicProject, publicRun } from './dto.ts';
 import { mergeApprovedCommit } from './git/merge.ts';
+import { readProjectOrbitConfig } from './orbit-config-source.ts';
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -59,6 +60,9 @@ export async function createApp(options: { config: AppConfig; logger: boolean; l
   app.setErrorHandler((error, request, reply) => {
     if (error instanceof ZodError) {
       return reply.status(400).send({ error: { code: 'VALIDATION_ERROR', message: 'Check the submitted fields.', details: error.issues.map((issue) => ({ path: issue.path, message: issue.message })) } });
+    }
+    if (error instanceof OrbitConfigError) {
+      return reply.status(400).send({ error: { code: error.code, message: error.message, details: error.issues } });
     }
     const code = error instanceof Error ? error.message : '';
     if (code === 'RUN_NOT_FOUND') return reply.status(404).send({ error: { code, message: 'Run not found.' } });
@@ -121,18 +125,41 @@ export async function createApp(options: { config: AppConfig; logger: boolean; l
     return { projects: projects.map(publicProject) };
   });
 
+  app.get('/api/projects/:projectId', { preHandler: [authenticate, authorizeResource] }, async (request) => ({
+    project: publicProject(request.orbitProject!),
+  }));
+
+  app.get('/api/projects/:projectId/config', { preHandler: [authenticate, authorizeResource] }, async (request, reply) => {
+    const project = request.orbitProject!;
+    const config = await readProjectOrbitConfig(project.repositoryPath, project.defaultBranch);
+    if (!config) {
+      return reply.status(404).send({ error: { code: 'ORBIT_CONFIG_NOT_FOUND', message: 'This project has no .orbit.yml on its default branch.' } });
+    }
+    return { config };
+  });
+
   app.post('/api/projects', { preHandler: authenticate }, async (request, reply) => {
     const input = parse(projectRequestSchema, request.body);
     const projectId = randomUUID();
     const repositoryPath = await createManagedRepository(options.config.repositoryRoot, projectId);
-    const project = await store.createProject(projectId, request.orbitUser.id, input.name, repositoryPath);
-    return reply.status(201).send({ project: publicProject(project) });
+    try {
+      const project = await store.createProject(projectId, request.orbitUser.id, input.name, repositoryPath);
+      return reply.status(201).send({ project: publicProject(project) });
+    } catch (error) {
+      // The database write is the last step: compensate so a failure cannot leave an orphan repository.
+      await removeManagedRepository(options.config.repositoryRoot, projectId).catch(() => undefined);
+      throw error;
+    }
   });
 
   app.get('/api/projects/:projectId/stories', { preHandler: [authenticate, authorizeResource] }, async (request) => {
     const project = request.orbitProject!;
     return { stories: await store.listStories(project.id) };
   });
+
+  app.get('/api/projects/:projectId/stories/:storyId', { preHandler: [authenticate, authorizeResource] }, async (request) => ({
+    story: request.orbitStory!,
+  }));
 
   app.post('/api/projects/:projectId/stories', { preHandler: [authenticate, authorizeResource] }, async (request, reply) => {
     const project = request.orbitProject!;
