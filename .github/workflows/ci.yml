@@ -159,6 +159,8 @@ jobs:
         run: npm run test:acceptance
       - name: Read-only performance scenario (30 users, p95 < 300ms, errors < 1%)
         run: npm run test:performance
+      - name: Release evidence (health, events, gates, diff, approval, merge, Git)
+        run: npm run verify:release
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
       - name: Browser workflow
@@ -173,6 +175,8 @@ jobs:
           path: |
             reports/performance.json
             reports/acceptance.json
+            reports/release-evidence.json
+            reports/browser-execution.json
             playwright-report/
             test-results/
           if-no-files-found: ignore
