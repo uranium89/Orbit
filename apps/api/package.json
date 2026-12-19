@@ -1,0 +1,19 @@
+{
+  "name": "@orbit/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch src/server.ts",
+    "start": "node src/server.ts"
+  },
+  "dependencies": {
+    "@fastify/cookie": "^11.0.2",
+    "@fastify/rate-limit": "^10.3.0",
+    "@orbit/contracts": "0.1.0",
+    "@orbit/core": "0.1.0",
+    "@orbit/database": "0.1.0",
+    "fastify": "^5.12.10",
+    "pg": "^8.16.3"
+  }
+}
