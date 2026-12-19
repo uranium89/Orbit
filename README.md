@@ -69,6 +69,12 @@ Compose reads `.env` automatically. Missing required values fail interpolation b
 
 The Compose file constructs internal `DATABASE_URL` values. API listens internally on port `3000`; worker health listens internally on `3001`. Only web is published to the host, on `127.0.0.1` by default. For smoke against a different address, set `ORBIT_BASE_URL`; set `ORBIT_HTTP_PORT` in the shell as well when using a non-default published port.
 
+## Authentication and authorization
+
+The API bootstraps the configured admin user at startup; there is no public registration endpoint. `POST /api/auth/login` verifies a scrypt password hash and creates a PostgreSQL-backed session. Only a SHA-256 hash of the random session token is stored. The `orbit_session` cookie is `HttpOnly`, `SameSite=Strict`, `Path=/`, expires after 12 hours, and adds `Secure` only when `COOKIE_SECURE=true` (use that behind HTTPS). Login attempts are rate limited per client address.
+
+Project access is governed by `project_members`. Creating a project records its creator as the owner member, and the migration backfills existing project owners. Every project, story, run, event, evidence, approval, and merge route resolves the requested identifier through that membership policy; a non-member receives the same `404` as a missing resource. Approval and merge mutations re-check membership inside their database transactions. The merge remains fail closed and still requires the recorded human approval.
+
 ## Migrations
 
 Versioned SQL files live in `packages/database/migrations/`. `OrbitStore.migrate()` records applied filenames in `schema_migrations`, uses the existing PostgreSQL advisory lock, and applies each new file in a transaction. Startup migration is idempotent.

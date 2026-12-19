@@ -56,7 +56,7 @@ export const openApiDocument = {
     '/auth/logout': { post: { security: [{ session: [] }], responses: { '204': { description: 'Logged out' }, '401': errorResponse } } },
     '/auth/me': { get: { security: [{ session: [] }], responses: { '200': { description: 'Current user' }, '401': errorResponse } } },
     '/projects': {
-      get: { security: [{ session: [] }], responses: { '200': { description: 'Owned projects' }, '401': errorResponse } },
+      get: { security: [{ session: [] }], responses: { '200': { description: 'Projects visible through membership' }, '401': errorResponse } },
       post: { security: [{ session: [] }], requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/Project' } } } }, responses: { '201': { description: 'Project created' }, '400': errorResponse } },
     },
     '/projects/{projectId}/stories': {

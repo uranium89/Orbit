@@ -6,6 +6,7 @@ import type { FastifyInstance } from 'fastify';
 
 import { createApp } from '../../apps/api/src/app';
 import { hashPassword } from '../../apps/api/src/auth/password';
+import { createSessionToken, hashSessionToken, SESSION_TTL_SECONDS } from '../../apps/api/src/auth/session';
 import type { AppConfig } from '../../apps/api/src/config';
 
 export const adminEmail = 'admin@example.com';
@@ -16,6 +17,7 @@ export interface TestStack {
   config: AppConfig;
   repositoryRoot: string;
   login(email?: string, password?: string): Promise<string>;
+  sessionFor(email: string): Promise<string>;
   close(): Promise<void>;
 }
 
@@ -45,8 +47,15 @@ export async function startTestStack(): Promise<TestStack> {
     repositoryRoot,
     async login(email = adminEmail, password = adminPassword) {
       const response = await app.inject({ method: 'POST', url: '/api/auth/login', payload: { email, password } });
-      if (response.statusCode !== 200) throw new Error(`Login failed: ${response.body}`);
+      if (response.statusCode !== 200) throw new Error(`Login failed (${response.statusCode}): ${response.body}`);
       return response.cookies[0]!.value;
+    },
+    async sessionFor(email: string) {
+      const user = await app.store.findUserByEmail(email);
+      if (!user) throw new Error(`Unknown test user: ${email}`);
+      const token = createSessionToken();
+      await app.store.createSession(hashSessionToken(token), user.id, new Date(Date.now() + SESSION_TTL_SECONDS * 1000));
+      return token;
     },
     async close() {
       await app.close();
