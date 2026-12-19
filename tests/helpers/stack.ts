@@ -1,8 +1,9 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { GenericContainer, Wait, type StartedTestContainer } from 'testcontainers';
 import type { FastifyInstance } from 'fastify';
+import { git } from '@orbit/database';
 
 import { createApp } from '../../apps/api/src/app';
 import { hashPassword } from '../../apps/api/src/auth/password';
@@ -76,4 +77,21 @@ export async function createProjectAndStory(stack: TestStack, cookie: string): P
   } });
   if (storyResponse.statusCode !== 201) throw new Error(storyResponse.body);
   return { projectId, storyId: storyResponse.json().story.id as string };
+}
+
+/** Commits a file change (or deletion when content is null) to a managed bare repository. */
+export async function commitRepositoryFile(repositoryPath: string, file: string, content: string | null, branch = 'main'): Promise<void> {
+  const workspace = await mkdtemp(resolve(tmpdir(), 'orbit-repository-edit-'));
+  try {
+    await git(['clone', '--no-local', repositoryPath, workspace]);
+    await git(['config', 'user.email', 'orbit-test@localhost'], workspace);
+    await git(['config', 'user.name', 'Orbit test'], workspace);
+    if (content === null) await rm(resolve(workspace, file), { force: true });
+    else await writeFile(resolve(workspace, file), content);
+    await git(['add', '-A'], workspace);
+    await git(['commit', '-m', `Update ${file}`], workspace);
+    await git(['push', 'origin', `HEAD:${branch}`], workspace);
+  } finally {
+    await rm(workspace, { recursive: true, force: true });
+  }
 }

@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "valid": ["v1-minimal.yml", "v1-full.yml"],
+  "invalid": {
+    "v1-invalid-version.yml": "ORBIT_CONFIG_INVALID",
+    "v1-invalid-empty-gates.yml": "ORBIT_CONFIG_INVALID",
+    "v1-invalid-duplicate-id.yml": "ORBIT_CONFIG_INVALID",
+    "v1-invalid-id-path.yml": "ORBIT_CONFIG_INVALID",
+    "v1-invalid-unknown-key.yml": "ORBIT_CONFIG_INVALID",
+    "v1-invalid-timeout.yml": "ORBIT_CONFIG_INVALID",
+    "v1-invalid-command-empty.yml": "ORBIT_CONFIG_INVALID",
+    "v1-invalid-yaml.yml": "ORBIT_CONFIG_INVALID"
+  }
+}

@@ -30,8 +30,11 @@ describe('OWASP-focused authentication and authorization security', () => {
     const requests: { method: 'GET' | 'POST'; url: string; payload?: object }[] = [
       { method: 'GET', url: '/api/auth/me' },
       { method: 'GET', url: '/api/projects' },
+      { method: 'GET', url: `/api/projects/${projectId}` },
+      { method: 'GET', url: `/api/projects/${projectId}/config` },
       { method: 'POST', url: '/api/projects', payload: { name: 'No session' } },
       { method: 'GET', url: `/api/projects/${projectId}/stories` },
+      { method: 'GET', url: `/api/projects/${projectId}/stories/${storyId}` },
       { method: 'POST', url: `/api/projects/${projectId}/stories`, payload: { title: 'No session', description: 'No session.', acceptanceCriteria: 'No session.' } },
       { method: 'GET', url: `/api/projects/${projectId}/runs` },
       { method: 'POST', url: `/api/stories/${storyId}/runs` },
@@ -136,7 +139,10 @@ describe('OWASP-focused authentication and authorization security', () => {
 
     const commitSha = 'b'.repeat(40);
     const idorRequests: { method: 'GET' | 'POST'; url: string; payload?: object }[] = [
+      { method: 'GET', url: `/api/projects/${victim.projectId}` },
+      { method: 'GET', url: `/api/projects/${victim.projectId}/config` },
       { method: 'GET', url: `/api/projects/${victim.projectId}/stories` },
+      { method: 'GET', url: `/api/projects/${victim.projectId}/stories/${victim.storyId}` },
       { method: 'POST', url: `/api/projects/${victim.projectId}/stories`, payload: { title: 'Injected', description: 'Must be denied.', acceptanceCriteria: 'Denied.' } },
       { method: 'GET', url: `/api/projects/${victim.projectId}/runs` },
       { method: 'POST', url: `/api/stories/${victim.storyId}/runs` },
@@ -162,6 +168,11 @@ describe('OWASP-focused authentication and authorization security', () => {
     const missingResponse = await stack.app.inject({ method: 'GET', url: `/api/runs/${missing}`, cookies: { orbit_session: attackerCookie } });
     expect(missingResponse.statusCode).toBe(404);
     expect(missingResponse.json()).toEqual({ error: { code: 'NOT_FOUND', message: 'Resource not found.' } });
+
+    // A project path must not resolve a story id from another project the attacker can access.
+    const swapped = await stack.app.inject({ method: 'GET', url: `/api/projects/${attackerProject.projectId}/stories/${victim.storyId}`, cookies: { orbit_session: attackerCookie } });
+    expect(swapped.statusCode).toBe(404);
+    expect(swapped.json()).toEqual({ error: { code: 'NOT_FOUND', message: 'Resource not found.' } });
 
     const victimStories = await stack.app.inject({ method: 'GET', url: `/api/projects/${victim.projectId}/stories`, cookies: { orbit_session: ownerCookie } });
     expect(victimStories.json().stories).toHaveLength(1);

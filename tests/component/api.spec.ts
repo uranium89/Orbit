@@ -1,7 +1,10 @@
+import { readdir } from 'node:fs/promises';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { createApp } from '../../apps/api/src/app';
 import { hashPassword } from '../../apps/api/src/auth/password';
-import { createProjectAndStory, startTestStack, type TestStack } from '../helpers/stack';
+import { apiErrorSchema, projectResponseSchema, storyResponseSchema } from '../../packages/contracts/src/index';
+import { commitRepositoryFile, createProjectAndStory, startTestStack, type TestStack } from '../helpers/stack';
 
 let stack: TestStack;
 beforeAll(async () => { stack = await startTestStack(); }, 60_000);
@@ -109,5 +112,107 @@ describe('API and PostgreSQL component boundary', () => {
     }
     expect((await stack.app.inject({ method: 'POST', url: `/api/runs/${runId}/approval`, cookies: { orbit_session: outsiderCookie }, payload: { commitSha } })).statusCode).toBe(404);
     expect((await stack.app.inject({ method: 'POST', url: `/api/runs/${runId}/merge`, cookies: { orbit_session: outsiderCookie }, payload: { commitSha } })).statusCode).toBe(404);
+  });
+
+  it('creates and retrieves a project and refined story with durable data', async () => {
+    const cookie = await stack.sessionFor('admin@example.com');
+    const { projectId, storyId } = await createProjectAndStory(stack, cookie);
+
+    const projectResponse = await stack.app.inject({ method: 'GET', url: `/api/projects/${projectId}`, cookies: { orbit_session: cookie } });
+    expect(projectResponse.statusCode).toBe(200);
+    expect(projectResponseSchema.parse(projectResponse.json()).project).toMatchObject({ id: projectId, name: 'Integration project', defaultBranch: 'main' });
+
+    const storyResponse = await stack.app.inject({ method: 'GET', url: `/api/projects/${projectId}/stories/${storyId}`, cookies: { orbit_session: cookie } });
+    expect(storyResponse.statusCode).toBe(200);
+    const story = storyResponseSchema.parse(storyResponse.json()).story;
+    expect(story).toMatchObject({ id: storyId, projectId });
+    expect(story.refinedStory).toContain('Acceptance criteria');
+
+    // A second API process shares only PostgreSQL and the repository root: the data must still be there.
+    const secondApp = await createApp({ config: stack.config, logger: false });
+    try {
+      const durableProject = await secondApp.inject({ method: 'GET', url: `/api/projects/${projectId}`, cookies: { orbit_session: cookie } });
+      expect(durableProject.statusCode).toBe(200);
+      expect(projectResponseSchema.parse(durableProject.json()).project.id).toBe(projectId);
+      const durableStory = await secondApp.inject({ method: 'GET', url: `/api/projects/${projectId}/stories/${storyId}`, cookies: { orbit_session: cookie } });
+      expect(storyResponseSchema.parse(durableStory.json()).story).toEqual(story);
+    } finally {
+      await secondApp.close();
+    }
+  });
+
+  it('denies a story id swapped into another project the same user can access', async () => {
+    const cookie = await stack.sessionFor('admin@example.com');
+    const first = await createProjectAndStory(stack, cookie);
+    const second = await createProjectAndStory(stack, cookie);
+    expect((await stack.app.inject({ method: 'GET', url: `/api/projects/${second.projectId}/stories/${second.storyId}`, cookies: { orbit_session: cookie } })).statusCode).toBe(200);
+    const swapped = await stack.app.inject({ method: 'GET', url: `/api/projects/${first.projectId}/stories/${second.storyId}`, cookies: { orbit_session: cookie } });
+    expect(swapped.statusCode).toBe(404);
+    expect(swapped.json()).toEqual({ error: { code: 'NOT_FOUND', message: 'Resource not found.' } });
+  });
+
+  it('rejects malformed project and story DTOs without partial writes', async () => {
+    const cookie = await stack.sessionFor('admin@example.com');
+    const { projectId } = await createProjectAndStory(stack, cookie);
+    const countRows = async () => (await stack.app.store.pool.query('SELECT (SELECT count(*)::int FROM projects) AS projects, (SELECT count(*)::int FROM stories) AS stories')).rows[0];
+    const before = await countRows();
+    const repositoriesBefore = (await readdir(stack.repositoryRoot)).sort();
+
+    const malformedProjects: unknown[] = [
+      { name: 'x' },
+      { name: 'Valid name', repositoryPath: '/tmp/escape' },
+      { name: 42 },
+      {},
+    ];
+    for (const payload of malformedProjects) {
+      const response = await stack.app.inject({ method: 'POST', url: '/api/projects', cookies: { orbit_session: cookie }, payload: payload as object });
+      expect(response.statusCode, JSON.stringify(payload)).toBe(400);
+      expect(apiErrorSchema.parse(response.json()).error.code).toBe('VALIDATION_ERROR');
+      expect(Array.isArray(apiErrorSchema.parse(response.json()).error.details)).toBe(true);
+    }
+
+    const malformedStories: unknown[] = [
+      { title: 'ab', description: 'short', acceptanceCriteria: '' },
+      { title: 'Valid title', description: 'A valid description.' },
+      { title: 'Valid title', description: 'A valid description.', acceptanceCriteria: 'It works.', projectId },
+      { title: 7, description: [], acceptanceCriteria: {} },
+    ];
+    for (const payload of malformedStories) {
+      const response = await stack.app.inject({ method: 'POST', url: `/api/projects/${projectId}/stories`, cookies: { orbit_session: cookie }, payload: payload as object });
+      expect(response.statusCode, JSON.stringify(payload)).toBe(400);
+      expect(apiErrorSchema.parse(response.json()).error.code).toBe('VALIDATION_ERROR');
+    }
+
+    expect(await countRows()).toEqual(before);
+    expect((await readdir(stack.repositoryRoot)).sort()).toEqual(repositoriesBefore);
+  });
+
+  it('validates .orbit.yml through the project config endpoint', async () => {
+    const cookie = await stack.sessionFor('admin@example.com');
+    const { projectId } = await createProjectAndStory(stack, cookie);
+    const projectRow = await stack.app.store.pool.query('SELECT repository_path FROM projects WHERE id = $1', [projectId]);
+    const repositoryPath = String(projectRow.rows[0]!.repository_path);
+
+    const seeded = await stack.app.inject({ method: 'GET', url: `/api/projects/${projectId}/config`, cookies: { orbit_session: cookie } });
+    expect(seeded.statusCode).toBe(200);
+    expect(seeded.json().config).toMatchObject({ version: 1, gates: [{ id: 'tests', timeoutMs: 30_000 }, { id: 'security', timeoutMs: 30_000 }] });
+
+    await commitRepositoryFile(repositoryPath, '.orbit.yml', 'version: 1\ngates:\n  - id: custom\n    command: node --test\n    timeoutMs: 5000\n');
+    const updated = await stack.app.inject({ method: 'GET', url: `/api/projects/${projectId}/config`, cookies: { orbit_session: cookie } });
+    expect(updated.statusCode).toBe(200);
+    expect(updated.json().config.gates).toEqual([{ id: 'custom', command: 'node --test', timeoutMs: 5000 }]);
+
+    await commitRepositoryFile(repositoryPath, '.orbit.yml', 'version: 2\ngates: []\n');
+    const invalid = await stack.app.inject({ method: 'GET', url: `/api/projects/${projectId}/config`, cookies: { orbit_session: cookie } });
+    expect(invalid.statusCode).toBe(400);
+    const invalidError = apiErrorSchema.parse(invalid.json()).error;
+    expect(invalidError.code).toBe('ORBIT_CONFIG_INVALID');
+    expect(Array.isArray(invalidError.details)).toBe(true);
+    expect(invalid.body).not.toContain(repositoryPath);
+
+    await commitRepositoryFile(repositoryPath, '.orbit.yml', null);
+    const missing = await stack.app.inject({ method: 'GET', url: `/api/projects/${projectId}/config`, cookies: { orbit_session: cookie } });
+    expect(missing.statusCode).toBe(404);
+    expect(apiErrorSchema.parse(missing.json()).error.code).toBe('ORBIT_CONFIG_NOT_FOUND');
   });
 });

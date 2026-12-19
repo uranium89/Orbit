@@ -156,6 +156,17 @@ export class OrbitStore {
     return result.rows[0] ? storyDto(result.rows[0]) : null;
   }
 
+  /** Resolves a story through both its path project and membership, so an id swap across projects is a miss. */
+  async getProjectStory(projectId: string, storyId: string, userId: string): Promise<PublicStoryDto | null> {
+    const result = await this.pool.query(
+      `SELECT stories.* FROM stories
+       JOIN project_members ON project_members.project_id = stories.project_id
+       WHERE stories.id = $1 AND stories.project_id = $2 AND project_members.user_id = $3`,
+      [storyId, projectId, userId],
+    );
+    return result.rows[0] ? storyDto(result.rows[0]) : null;
+  }
+
   async createRun(input: { id: string; projectId: string; storyId: string; idempotencyKey: string }): Promise<{ run: RunRecord; created: boolean }> {
     const branchName = `run/${input.id}`;
     const inserted = await this.pool.query(

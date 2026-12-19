@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, rm } from 'node:fs/promises';
 import { dirname, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 
@@ -42,4 +42,10 @@ export async function createManagedRepository(root: string, projectId: string): 
   await git(['push', 'origin', 'main'], seed);
   await git(['symbolic-ref', 'HEAD', 'refs/heads/main'], repositoryPath);
   return repositoryPath;
+}
+
+/** Compensating cleanup when the database half of project creation fails. */
+export async function removeManagedRepository(root: string, projectId: string): Promise<void> {
+  await rm(managedRepositoryPath(root, projectId), { recursive: true, force: true });
+  await rm(resolve(root, `${projectId}-seed`), { recursive: true, force: true });
 }

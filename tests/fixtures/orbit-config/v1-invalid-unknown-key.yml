@@ -1,0 +1,5 @@
+version: 1
+gates:
+  - id: tests
+    command: node --test
+    shell: true
