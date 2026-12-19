@@ -13,7 +13,11 @@ export interface AgentAdapter {
 }
 
 export class FaAdapter implements AgentAdapter {
-  constructor(private readonly options: { executable?: string; outputMode?: 'json' | 'rpc' } = {}) {}
+  private readonly options: { executable?: string; outputMode?: 'json' | 'rpc' };
+
+  constructor(options: { executable?: string; outputMode?: 'json' | 'rpc' } = {}) {
+    this.options = options;
+  }
 
   buildCommand(prompt: string): AgentCommand {
     return {

@@ -13,6 +13,7 @@
   "scripts": {
     "build": "npm run build -w @orbit/web && npm run typecheck",
     "dev": "concurrently \"npm run dev -w @orbit/api\" \"npm run dev -w @orbit/worker\" \"npm run dev -w @orbit/web\"",
+    "db:migrate": "npm run migrate -w @orbit/database",
     "test": "vitest run tests/domain tests/unit",
     "test:unit": "vitest run tests/unit tests/domain",
     "test:component": "vitest run tests/component --testTimeout=30000",
