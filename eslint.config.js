@@ -57,6 +57,8 @@ export default tseslint.config(
       'playwright-report/**',
       'blob-report/**',
       'apps/web/dist/**',
+      'apps/desktop/dist/**',
+      'apps/desktop/release/**',
     ],
   },
   js.configs.recommended,

@@ -70,6 +70,8 @@ Compose reads `.env` automatically. Missing required values fail interpolation b
 | `ORBIT_RUN_TIMEOUT_MS`     | no       | `120000`            | Worker agent timeout, 1000–600000 ms                                  |
 | `ORBIT_LEASE_SECONDS`      | no       | `120`               | Worker run lease duration (heartbeat renews it), 5–3600 s             |
 | `ORBIT_WORKER_HEALTH_PORT` | no       | `3001`              | Internal worker health port                                           |
+| `ORBIT_BIND_HOST`          | no       | `0.0.0.0`           | API bind address; the desktop app sets `127.0.0.1`                    |
+| `ORBIT_WORKER_BIND_HOST`   | no       | `0.0.0.0`           | Worker health bind address; the desktop app sets `127.0.0.1`          |
 | `COOKIE_SECURE`            | no       | `false`             | Set to `true` only when serving over HTTPS                            |
 
 The Compose file constructs internal `DATABASE_URL` values. API listens internally on port `3000`; worker health listens internally on `3001`. Only web is published to the host, on `127.0.0.1` by default. For smoke against a different address, set `ORBIT_BASE_URL`; set `ORBIT_HTTP_PORT` in the shell as well when using a non-default published port.
@@ -197,6 +199,18 @@ npm run test:a11y                 # axe checks on the critical pages
 ```
 
 The tests read `ORBIT_ADMIN_EMAIL`/`ORBIT_ADMIN_PASSWORD` from the environment or the gitignored `.env`, and `ORBIT_BASE_URL` defaults to `http://127.0.0.1:8080`. They create their own throwaway projects and never use production data. `docs/usability-review.md` contains the moderated Nielsen/usability script that complements the automated checks.
+
+## Desktop app (Electron)
+
+`apps/desktop` packages Orbit as a self-contained Linux desktop application
+(AppImage/deb). It supervises an embedded PostgreSQL instance, the API and the
+worker, and shows the existing web UI - no Docker or Compose required. All
+services bind to loopback, data lives under Electron `userData`, and quitting
+the app stops the whole process tree. See
+[`apps/desktop/README.md`](./apps/desktop/README.md) for the process boundary,
+data layout, port strategy, development and packaging commands, and the
+external `fa` CLI requirement for real agent runs (the deterministic fake agent
+works without it).
 
 ## Local security boundaries
 

@@ -8,7 +8,7 @@ const app = await createApp({ config, logger: true });
 await app.store.migrate();
 await app.store.ensureUser(config.adminEmail, await hashPassword(config.adminPassword));
 await app.store.deleteExpiredSessions();
-await app.listen({ host: '0.0.0.0', port: config.port });
+await app.listen({ host: config.host, port: config.port });
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, async () => {
