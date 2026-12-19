@@ -4,6 +4,10 @@ Orbit is a strict TypeScript npm-workspaces monorepo. This foundation provides t
 
 ## Prerequisites
 
+For the complete fresh-host procedure (supported host, credentials, smoke, browser and release evidence) see
+[`docs/release-runbook.md`](./docs/release-runbook.md); the recorded milestone results are in
+[`docs/release-evidence.md`](./docs/release-evidence.md).
+
 - Linux with Docker Engine and Docker Compose v2
 - Node.js 22.19 or newer and npm (Node.js 24 is used in the containers)
 
@@ -156,23 +160,24 @@ The real-PostgreSQL and deployment checks are:
 npm run test:coverage   # component + functional + security suites with thresholds
 npm run test:contract
 npm run test:smoke      # needs the Compose stack
+npm run verify:release # health, events, gates, diff, approval, merge and Git evidence
 ```
 
 ### Quality gates and CI
 
 `.github/workflows/ci.yml` runs the same gates on every pull request and on `main`:
 
-| Gate               | Command                                                               | Fails when                                                                      |
-| ------------------ | --------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| Static analysis    | `npm run typecheck`                                                   | Any strict TypeScript error                                                     |
-| Lint               | `npm run lint`                                                        | Any ESLint error                                                                |
-| Format             | `npm run format:check`                                                | A file is not Prettier-formatted                                                |
-| Unit + regression  | `npm run test:unit`, `npx vitest run tests/domain/run-policy.spec.ts` | Any unit or merge-policy failure (documented limit: 10 s)                       |
-| Contract/fuzz/prop | `npm run test:contract`, `test:fuzz`, `test:property`                 | A parser, contract or property invariant fails                                  |
-| Coverage           | `npm run test:coverage`                                               | Statements < 80% overall, or < 90% for `run-policy.ts` / `run-state.ts`         |
-| Mutation           | `npm run test:mutation`                                               | Scoped core mutation score < 80%                                                |
-| Dependency audit   | `npm run audit`                                                       | Any high or critical advisory                                                   |
-| Deployment         | `npm run test:smoke`, `test:performance`, `test:ui`, `test:a11y`      | Smoke > 60 s, p95 ≥ 300 ms or error rate ≥ 1%, browser or accessibility failure |
+| Gate               | Command                                                                                               | Fails when                                                                                                          |
+| ------------------ | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Static analysis    | `npm run typecheck`                                                                                   | Any strict TypeScript error                                                                                         |
+| Lint               | `npm run lint`                                                                                        | Any ESLint error                                                                                                    |
+| Format             | `npm run format:check`                                                                                | A file is not Prettier-formatted                                                                                    |
+| Unit + regression  | `npm run test:unit`, `npx vitest run tests/domain/run-policy.spec.ts`                                 | Any unit or merge-policy failure (documented limit: 10 s)                                                           |
+| Contract/fuzz/prop | `npm run test:contract`, `test:fuzz`, `test:property`                                                 | A parser, contract or property invariant fails                                                                      |
+| Coverage           | `npm run test:coverage`                                                                               | Statements < 80% overall, or < 90% for `run-policy.ts` / `run-state.ts`                                             |
+| Mutation           | `npm run test:mutation`                                                                               | Scoped core mutation score < 80%                                                                                    |
+| Dependency audit   | `npm run audit`                                                                                       | Any high or critical advisory                                                                                       |
+| Deployment         | `npm run test:smoke`, `test:acceptance`, `test:performance`, `verify:release`, `test:ui`, `test:a11y` | Smoke > 60 s, failed acceptance/release evidence, p95 ≥ 300 ms or error rate ≥ 1%, browser or accessibility failure |
 
 The aggregate check `ci-required` is the one to require on a protected branch: it only passes when every job above passed. Artifacts (`coverage/`, `reports/mutation/`, `reports/performance.json`, `reports/acceptance.json`, and Playwright traces on failure) are uploaded per run. The pipeline uses no repository secret: the deployment job generates ephemeral credentials into the gitignored `.env`.
 

@@ -166,3 +166,54 @@ Real-artifact evidence (all commands run in the documented environment; the Comp
 - CI artifacts: `coverage/` (lcov + summary), `reports/mutation/` (JSON + HTML), `reports/performance.json`, `reports/acceptance.json`, and Playwright traces/screenshots on failure.
 - Deployment gaps found and fixed by the new gates: nginx opened a new upstream connection per proxied request and returned 502s (`connect() ... Address not available`) under the 30-user load, fixed with an upstream keepalive pool; the browser login retry used the non-waiting `isVisible()`, so it hung after a successful redirect when the login rate limit throttled the suite, fixed to wait for the projects heading and retry after the documented window.
 - Pull request #18 (branch `issue-8-ci-quality-gates`): every job passes on the real PR, including the aggregate `ci-required` check, and the `coverage`, `mutation` and `deployment-reports` artifacts are published.
+
+## Issue #9: Compose release validation with end-to-end acceptance evidence
+
+Scope: the final release gate for the milestone. A fresh-host Compose runbook, end-to-end acceptance
+evidence from the real API and a real browser (deterministic fake agent), consolidated
+performance/usability/accessibility/security/threat-model results, `fa` argument verification without
+model access, and an explicit separation of credentialed live-model testing. No live model call,
+remote target or production credential is used.
+
+| #   | Type                 | Status       | Command or artifact                                           | Reason                                                                                                                                                                 |
+| --- | -------------------- | ------------ | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Unit tests           | run          | `npm run test:unit`                                           | Merge-policy regression plus all domain/unit invariants: 61 tests in 3.96 s (limit 10 s).                                                                              |
+| 2   | Component tests      | run          | `npm run test:coverage`                                       | Real PostgreSQL testcontainer suites are part of the 22-file / 133-test coverage run.                                                                                  |
+| 3   | Functional tests     | run          | `npm run test:coverage`                                       | Approval-to-merge/push and denial paths run against the real API and bare Git repository.                                                                              |
+| 4   | Contract tests       | run          | `npm run test:contract`                                       | Real `fa` argv for `json` and `rpc` without model access, plus OpenAPI/DTO/`.orbit.yml` contracts: 32 tests.                                                           |
+| 5   | Acceptance tests     | run          | `npm run test:acceptance`; `npm run verify:release`           | API flow and the new release evidence capture (health, events, gates, diff, pre-approval denial, approval, merge, final Git state).                                    |
+| 6   | Regression tests     | run          | `npx vitest run tests/domain/run-policy.spec.ts`              | The fail-closed, human-approved merge policy; also mutation-tested.                                                                                                    |
+| 7   | Smoke tests          | run          | `npm run test:smoke`                                          | Compose services healthy, `migrate` exited 0, readiness and web page within 60 s.                                                                                      |
+| 8   | Fuzz tests           | run          | `npm run test:fuzz`                                           | JSONL/DTO/`.orbit.yml` invariants: 6 tests.                                                                                                                            |
+| 9   | Property-based tests | run          | `npm run test:property`                                       | Chunk invariance, redaction and run-state properties: 13 tests.                                                                                                        |
+| 10  | Mutation tests       | run          | `npm run test:mutation`                                       | 99.15% on the merge core (break threshold 80%).                                                                                                                        |
+| 11  | Formal verification  | skip         | `npm run test:property`                                       | No TLA/TLC tooling; the property suite checks every status pair exhaustively.                                                                                          |
+| 12  | Static analysis      | run          | `npm run typecheck`                                           | Strict TypeScript across apps, packages, tests and configs.                                                                                                            |
+| 13  | Lint tests           | run          | `npm run lint`; `npm run format:check`                        | 0 ESLint errors (3 pre-existing React hook warnings); Prettier clean.                                                                                                  |
+| 14  | Coverage tests       | run          | `npm run test:coverage`                                       | 87.44% statements / 91.37% lines; merge-core per-file thresholds pass.                                                                                                 |
+| 15  | Performance tests    | run          | `npm run test:performance`                                    | 30 users, 10 s per endpoint: p95 upper bound 132 ms (limit 300 ms), error rate 0.00% (limit 1%).                                                                       |
+| 16  | Benchmark tests      | skip         | `npm run test:performance`                                    | No micro-benchmark baseline; the end-to-end read path is the enforced performance gate.                                                                                |
+| 17  | Usability tests      | run (script) | `docs/usability-review.md`                                    | Moderated T1–T8 script and Nielsen checklist; automated browser proxy passes, no participant session recorded (`RR-8`).                                                |
+| 18  | UI/UX tests          | run          | `npm run test:ui`; `npm run test:a11y`                        | 4 Playwright tests (desktop + Pixel 7) and 2 axe tests pass; browser execution records are retained.                                                                   |
+| 19  | Penetration tests    | run          | `npm run test:security`                                       | Authorization/IDOR matrix and merge authorization: 2 files / 10 tests.                                                                                                 |
+| 20  | Threat modeling      | run          | `THREAT_MODEL.md`; Design `securityReview`; secret inspection | Every threat maps to a test or an accepted risk; release evidence adds artifact-level proof for T12/T13/T15 and T20. `RR-7` separates credentialed live-model testing. |
+| 21  | Dependency audit     | run          | `npm run audit`                                               | No high/critical advisory; 14 moderate remain (`RR-4`).                                                                                                                |
+
+Contract-first check: `node scripts/release-evidence.mjs`, `grep browser-execution tests/ui/workflow.spec.ts`
+and `ls docs/release-runbook.md docs/release-evidence.md` all failed before implementation
+(`Cannot find module`, 0 matches, missing files).
+
+Real-artifact evidence (Compose stack at http://127.0.0.1:8080, deterministic fake agent; full detail in
+`docs/release-evidence.md`):
+
+- `npm run test:smoke` passes: postgres/api/worker/web healthy, `migrate` exited 0, `GET /health/ready` → HTTP 200 `{"status":"ready","database":"connected"}`.
+- `npm run test:acceptance` passes: run `7b706b27-885c-4ccc-8c0f-f72131d92858`, approved commit `16367b7b5432af0049a25e92d83df021a9f1bb85`, merged commit `a5643b0ab7b9b56bf915ad1e1d57e34b4e73f661`.
+- `npm run test:performance` passes: p95 upper bound 132 ms, error rate 0.00%, 2,090.9 req/s over 20,909 requests.
+- `npm run test:ui` passes: 4 tests (Chromium desktop + Pixel 7) in 1.8 min; `reports/browser-execution.json` retains each project's run id, gates, review, approved/merged commits, diff SHA-256, events and transitions.
+- `npm run test:a11y` passes: 2 tests in 22.7 s.
+- `npm run verify:release` passes: health 200, 10 ordered events before approval, gates `security`/`tests` passed, review approved, pre-approval merge → 409 `RUN_NOT_MERGEABLE` with the run unchanged, approval `ddb4757ab2fc7d39885752d9c72998b65e74a2a8`, merge `1b4c5672805994bdef3b11ad228c0f758de639ed`; the default branch head equals the merged commit, `merged^2` and the merge base equal the approved commit, and the merged diff SHA-256 equals the pre-approval diff.
+- `npm run test:security` passes: 2 files / 10 tests.
+- `npm run test:coverage` passes: 22 files / 133 tests, statements 87.44%, lines 91.37%.
+- `npm run test:mutation` passes: 99.15% (116 killed, 1 survived).
+- `npm run audit` passes: no high/critical advisories (14 moderate, `RR-4`).
+- Known gaps: no live `fa` model run (`RR-7`) and no moderated usability session (`RR-8`) are recorded; both are listed as deferred follow-ups in `docs/release-evidence.md`.
