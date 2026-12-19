@@ -78,6 +78,7 @@ export function runDto(row: Record<string, unknown>): RunRecord {
     leaseUntil: row.lease_until === null ? null : new Date(String(row.lease_until)).toISOString(),
     branchName: String(row.branch_name),
     commitSha: row.commit_sha === null ? null : String(row.commit_sha),
+    baseCommitSha: row.base_commit_sha === null || row.base_commit_sha === undefined ? null : String(row.base_commit_sha),
     approvedCommitSha: row.approved_commit_sha === null ? null : String(row.approved_commit_sha),
     mergedCommitSha: row.merged_commit_sha === null ? null : String(row.merged_commit_sha),
     reviewStatus: row.review_status as RunRecord['reviewStatus'],

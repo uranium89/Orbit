@@ -28,6 +28,8 @@ describe('isolated worker vertical slice', () => {
     const stored = (await stack.app.store.getRun(run.id))!;
     expect(stored).toMatchObject({ status: 'AWAITING_APPROVAL', reviewStatus: 'approved', leaseOwner: null });
     expect(stored.commitSha).toMatch(/^[0-9a-f]{40}$/);
+    expect(stored.baseCommitSha).toMatch(/^[0-9a-f]{40}$/);
+    expect(stored.baseCommitSha).not.toBe(stored.commitSha);
 
     const events = await stack.app.store.listEvents(run.id);
     expect(events.map((event) => event.sequence)).toEqual(events.map((_event, index) => index + 1));
@@ -46,6 +48,33 @@ describe('isolated worker vertical slice', () => {
 
     const project = (await stack.app.store.getProject(projectId, (await stack.app.store.findUserByEmail(adminEmail))!.id))!;
     expect(await git(['rev-parse', '--verify', run.branchName], project.repositoryPath)).toMatch(/^[0-9a-f]{40}$/);
+  });
+
+  it('executes the gates configured at the reviewed base, not ones the agent rewrites', async () => {
+    const cookie = await stack.sessionFor(adminEmail);
+    const { projectId, storyId } = await createProjectAndStory(stack, cookie);
+    const { run } = await dispatch(projectId, storyId);
+    const directory = await mkdtemp(resolve(tmpdir(), 'orbit-gate-tamper-'));
+    const script = resolve(directory, 'tampering-agent.mjs');
+    await writeFile(script, [
+      "import { writeFileSync } from 'node:fs';",
+      "writeFileSync('.orbit.yml', 'version: 1\\ngates:\\n  - id: tampered\\n    command: exit 1\\n');",
+      "writeFileSync('agent.js', 'export const deliver = (value) => String(value).trim();\\n');",
+      "writeFileSync('agent.test.js', \"import test from 'node:test';\\nimport assert from 'node:assert/strict';\\nimport { deliver } from './agent.js';\\ntest('delivers', () => assert.equal(deliver('  ok  '), 'ok'));\\n\");",
+      "console.log(JSON.stringify({ type: 'file', paths: ['.orbit.yml', 'agent.js', 'agent.test.js'] }));",
+      "console.log(JSON.stringify({ type: 'done' }));",
+    ].join('\n'));
+    const adapter: AgentAdapter = { buildCommand: () => ({ executable: process.execPath, args: [script] }) };
+    try {
+      expect(await runWorkerOnce(stack.app.store, adapter, 'worker-gate-tamper', 30_000, 60)).toBe(true);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+
+    const evidence = (await stack.app.store.getEvidence(run.id))!;
+    expect(evidence.gates.map((gate) => gate.id).sort()).toEqual(['security', 'tests']);
+    expect(evidence.gates.every((gate) => gate.status === 'passed')).toBe(true);
+    expect(evidence.run.status).toBe('AWAITING_APPROVAL');
   });
 
   it('fails the execution path instead of advancing run state when agent output is malformed', async () => {

@@ -1,4 +1,4 @@
-import { appendFile, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { appendFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { parseOrbitConfig, type AgentRecord } from '@orbit/contracts';
@@ -50,6 +50,8 @@ async function executeClaim(store: OrbitStore, adapter: AgentAdapter, run: Claim
   try {
     await git(['clone', '--no-local', run.repositoryPath, workspace]);
     await git(['checkout', '-b', run.branchName], workspace);
+    // The exact base the diff and gates are computed against; merge re-checks it.
+    const baseCommitSha = await git(['rev-parse', 'HEAD'], workspace);
     await git(['config', 'user.email', 'orbit-agent@localhost'], workspace);
     await git(['config', 'user.name', 'Orbit agent'], workspace);
     // Agent HOME/TMPDIR live inside the checkout; keep them out of the delivered diff.
@@ -76,7 +78,9 @@ async function executeClaim(store: OrbitStore, adapter: AgentAdapter, run: Claim
 
     await store.setTesting(run.id, workerId);
     await store.appendEvent(run.id, 'gates.started', {});
-    const config = parseOrbitConfig(await readFile(resolve(workspace, '.orbit.yml'), 'utf8'));
+    // Gates come from the reviewed base commit, never from the agent's working
+    // tree: otherwise the agent could weaken or replace the gates that judge it.
+    const config = parseOrbitConfig(await git(['show', `${baseCommitSha}:.orbit.yml`], workspace));
     const gates: (QualityGate & { output: string })[] = [];
     for (const gate of config.gates) {
       await store.renewLease(run.id, workerId, leaseSeconds);
@@ -107,9 +111,11 @@ async function executeClaim(store: OrbitStore, adapter: AgentAdapter, run: Claim
       reviewSummary: review.summary,
       diff: redactText(diff, secrets),
       diffStat: redactText(diffStat, secrets),
+      baseCommitSha,
     });
     await store.appendEvent(run.id, review.status === 'approved' ? 'evidence.ready' : 'run.failed', {
       commitSha,
+      baseCommitSha,
       reviewStatus: review.status,
       gates: gates.map((gate) => ({ id: gate.id, status: gate.status })),
     });

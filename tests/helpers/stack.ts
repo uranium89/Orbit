@@ -79,18 +79,25 @@ export async function createProjectAndStory(stack: TestStack, cookie: string): P
   return { projectId, storyId: storyResponse.json().story.id as string };
 }
 
-/** Commits a file change (or deletion when content is null) to a managed bare repository. */
-export async function commitRepositoryFile(repositoryPath: string, file: string, content: string | null, branch = 'main'): Promise<void> {
+/** Commits a file change (or deletion when content is null) to a managed bare repository and returns the commit sha. */
+export async function commitRepositoryFile(repositoryPath: string, file: string, content: string | null, branch = 'main'): Promise<string> {
   const workspace = await mkdtemp(resolve(tmpdir(), 'orbit-repository-edit-'));
   try {
     await git(['clone', '--no-local', repositoryPath, workspace]);
     await git(['config', 'user.email', 'orbit-test@localhost'], workspace);
     await git(['config', 'user.name', 'Orbit test'], workspace);
+    if (branch !== 'main') {
+      const remoteBranch = await git(['ls-remote', '--heads', 'origin', branch], workspace);
+      if (remoteBranch) await git(['checkout', '-B', branch, `origin/${branch}`], workspace);
+      else await git(['checkout', '-b', branch], workspace);
+    }
     if (content === null) await rm(resolve(workspace, file), { force: true });
     else await writeFile(resolve(workspace, file), content);
     await git(['add', '-A'], workspace);
     await git(['commit', '-m', `Update ${file}`], workspace);
+    const commitSha = await git(['rev-parse', 'HEAD'], workspace);
     await git(['push', 'origin', `HEAD:${branch}`], workspace);
+    return commitSha;
   } finally {
     await rm(workspace, { recursive: true, force: true });
   }

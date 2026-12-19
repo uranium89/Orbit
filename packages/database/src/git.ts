@@ -5,14 +5,40 @@ import { promisify } from 'node:util';
 
 const execute = promisify(execFile);
 
+/**
+ * The only environment a git child may see. System/global config, credential
+ * helpers and askpass are disabled so a merge can never borrow ambient
+ * developer credentials: the repository's own authorized remote is all it gets.
+ */
+export function gitEnvironment(source: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  return {
+    PATH: source.PATH ?? '',
+    HOME: source.HOME ?? '/tmp',
+    GIT_TERMINAL_PROMPT: '0',
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_CONFIG_GLOBAL: '/dev/null',
+    GIT_ASKPASS: '',
+    SSH_ASKPASS: '',
+  };
+}
+
 export async function git(args: readonly string[], cwd?: string): Promise<string> {
   const result = await execute('git', [...args], {
     ...(cwd ? { cwd } : {}),
-    env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '/tmp', GIT_TERMINAL_PROMPT: '0' },
+    env: gitEnvironment(),
     maxBuffer: 10 * 1024 * 1024,
     timeout: 30_000,
   });
   return result.stdout.trim();
+}
+
+/** Reads a branch head from a bare or working repository without cloning it. */
+export async function branchHead(repositoryPath: string, branch: string): Promise<string | null> {
+  try {
+    return await git(['--git-dir', repositoryPath, 'rev-parse', '--verify', `refs/heads/${branch}`]);
+  } catch {
+    return null;
+  }
 }
 
 export function managedRepositoryPath(root: string, projectId: string): string {

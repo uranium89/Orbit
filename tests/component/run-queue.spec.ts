@@ -134,6 +134,7 @@ describe('run lifecycle and fail-closed merge policy', () => {
       runId: run.id, workerId: 'worker-a', commitSha,
       gates: [{ id: 'tests', status: 'passed', output: 'ok' }],
       reviewStatus: 'approved', reviewSummary: 'Independent review approved.', diff: 'diff', diffStat: '1 file changed',
+      baseCommitSha: 'e'.repeat(40),
     });
     expect((await stack.app.store.getRun(run.id))!.status).toBe('AWAITING_APPROVAL');
     await expect(stack.app.store.beginMerge(run.id, user.id, commitSha)).rejects.toThrow('RUN_NOT_MERGEABLE');

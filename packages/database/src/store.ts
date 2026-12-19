@@ -1,5 +1,5 @@
 import { readdir, readFile } from 'node:fs/promises';
-import { assertTransition, canMerge, retryDecision, type QualityGate, type RunActor, type RunTransitionCause } from '@orbit/core';
+import { assertTransition, authorizeMerge, mergeReadiness, retryDecision, type QualityGate, type RunActor, type RunTransitionCause } from '@orbit/core';
 import type { RunStatus, StoryDto } from '@orbit/contracts';
 import { Pool, type PoolClient, type QueryResultRow } from 'pg';
 
@@ -385,6 +385,7 @@ export class OrbitStore {
     reviewSummary: string;
     diff: string;
     diffStat: string;
+    baseCommitSha?: string;
   }): Promise<void> {
     await this.transaction(async (client) => {
       const current = await client.query('SELECT * FROM runs WHERE id = $1 AND lease_owner = $2 FOR UPDATE', [input.runId, input.workerId]);
@@ -395,9 +396,10 @@ export class OrbitStore {
       const updated = await client.query(
         `UPDATE runs SET status = $3,
            commit_sha = $4, review_status = $5, error = CASE WHEN $5 = 'approved' THEN NULL ELSE $6 END,
-           review_summary = $6, lease_owner = NULL, lease_until = NULL, updated_at = now()
+           review_summary = $6, base_commit_sha = COALESCE($8, base_commit_sha),
+           lease_owner = NULL, lease_until = NULL, updated_at = now()
          WHERE id = $1 AND status = $2 AND lease_owner = $7 RETURNING id`,
-        [input.runId, run.status, next, input.commitSha, input.reviewStatus, input.reviewSummary, input.workerId],
+        [input.runId, run.status, next, input.commitSha, input.reviewStatus, input.reviewSummary, input.workerId, input.baseCommitSha ?? null],
       );
       if (!updated.rows[0]) throw new Error('RUN_LEASE_LOST');
       await this.recordTransition(client, {
@@ -431,7 +433,12 @@ export class OrbitStore {
       );
       if (!result.rows[0]) throw new Error('RUN_NOT_FOUND');
       const run = runDto(result.rows[0]);
-      if (run.status !== 'AWAITING_APPROVAL' || run.commitSha !== commitSha) throw new Error('STALE_APPROVAL');
+      const gateResult = await client.query('SELECT id, status FROM quality_gates WHERE run_id = $1', [runId]);
+      const readiness = mergeReadiness({ status: run.status, gates: gateResult.rows.map(gateDto), reviewStatus: run.reviewStatus });
+      if (readiness) throw new Error(readiness);
+      if (run.commitSha !== commitSha) throw new Error('STALE_APPROVAL');
+      // An existing approval is authoritative: another user cannot silently supersede it.
+      if (run.humanApproval && run.humanApproval.userId !== userId) throw new Error('STALE_APPROVAL');
       await client.query(
         `UPDATE runs SET approved_by = $2, approved_at = now(), approved_commit_sha = $3, updated_at = now()
          WHERE id = $1`,
@@ -441,7 +448,7 @@ export class OrbitStore {
     });
   }
 
-  async beginMerge(runId: string, userId: string, commitSha: string): Promise<RunRecord> {
+  async beginMerge(runId: string, userId: string, commitSha: string, currentBaseCommitSha?: string): Promise<RunRecord> {
     return this.transaction(async (client) => {
       const result = await client.query(
         `SELECT runs.* FROM runs
@@ -452,9 +459,18 @@ export class OrbitStore {
       if (!result.rows[0]) throw new Error('RUN_NOT_FOUND');
       const run = runDto(result.rows[0]);
       const gateResult = await client.query('SELECT id, status FROM quality_gates WHERE run_id = $1', [runId]);
-      const decision = canMerge({ status: run.status, gates: gateResult.rows.map(gateDto), reviewStatus: run.reviewStatus, humanApproval: run.humanApproval });
-      if (!decision.allowed || run.humanApproval?.userId !== userId) throw new Error('RUN_NOT_MERGEABLE');
-      if (run.commitSha !== commitSha || run.approvedCommitSha !== commitSha) throw new Error('STALE_APPROVAL');
+      const decision = authorizeMerge({
+        status: run.status,
+        gates: gateResult.rows.map(gateDto),
+        reviewStatus: run.reviewStatus,
+        humanApproval: run.humanApproval,
+        commitSha: run.commitSha,
+        approvedCommitSha: run.approvedCommitSha,
+        baseCommitSha: run.baseCommitSha,
+        currentBaseCommitSha: currentBaseCommitSha ?? run.baseCommitSha,
+      });
+      if (!decision.allowed || run.humanApproval?.userId !== userId) throw new Error(decision.allowed ? 'RUN_NOT_MERGEABLE' : decision.reason);
+      if (run.commitSha !== commitSha) throw new Error('STALE_APPROVAL');
       assertTransition(run.status, 'MERGING');
       const updated = await client.query(
         "UPDATE runs SET status = 'MERGING', updated_at = now() WHERE id = $1 AND status = $2 RETURNING id",

@@ -1,39 +1,49 @@
+import type { UserDto } from '@orbit/contracts';
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
-type Readiness = 'checking' | 'ready' | 'unavailable';
+import { api } from './api';
+import { LoginPage } from './pages/LoginPage';
+import { ProjectPage } from './pages/ProjectPage';
+import { ProjectsPage } from './pages/ProjectsPage';
+import { RunPage } from './pages/RunPage';
+import { navigate, useRoute } from './router';
 
-function FoundationStatus() {
-  const [readiness, setReadiness] = useState<Readiness>('checking');
+function App() {
+  const route = useRoute();
+  const [user, setUser] = useState<UserDto | null | undefined>(undefined);
 
   useEffect(() => {
-    let active = true;
-    async function checkReadiness(): Promise<void> {
-      try {
-        const response = await fetch('/health/ready');
-        const body = await response.json() as { status?: unknown; database?: unknown };
-        if (active) setReadiness(response.ok && body.status === 'ready' && body.database === 'connected' ? 'ready' : 'unavailable');
-      } catch {
-        if (active) setReadiness('unavailable');
-      }
-    }
-    void checkReadiness();
-    return () => { active = false; };
+    api.me().then(({ user: current }) => setUser(current)).catch(() => setUser(null));
   }, []);
 
+  async function logout(): Promise<void> {
+    await api.logout().catch(() => undefined);
+    setUser(null);
+    navigate('/projects');
+  }
+
+  if (user === undefined) return <main><p className="muted">Checking your session…</p></main>;
+  if (user === null) return <LoginPage onLogin={setUser} />;
+
   return (
-    <main>
-      <h1>Orbit</h1>
-      <p>Software factory development foundation</p>
-      <p role="status">
-        {readiness === 'checking' && 'Checking API and PostgreSQL readiness…'}
-        {readiness === 'ready' && 'API and PostgreSQL are ready.'}
-        {readiness === 'unavailable' && 'The stack is not ready. Check docker compose ps and the service logs.'}
-      </p>
-    </main>
+    <>
+      <header className="app-bar">
+        <a className="wordmark" href="#/projects">Orbit</a>
+        <nav aria-label="Account">
+          <span className="muted">{user.email}</span>
+          <button className="secondary" onClick={() => void logout()}>Sign out</button>
+        </nav>
+      </header>
+      <main>
+        {route.name === 'projects' && <ProjectsPage />}
+        {route.name === 'project' && <ProjectPage projectId={route.id} />}
+        {route.name === 'run' && <RunPage runId={route.id} currentUserId={user.id} />}
+      </main>
+    </>
   );
 }
 
 const root = document.getElementById('root');
 if (!root) throw new Error('The web root element is missing.');
-createRoot(root).render(<FoundationStatus />);
+createRoot(root).render(<App />);

@@ -3,7 +3,7 @@ import rateLimit from '@fastify/rate-limit';
 import { randomUUID } from 'node:crypto';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { approvalRequestSchema, idempotencyKeySchema, loginRequestSchema, mergeRequestSchema, openApiDocument, OrbitConfigError, projectRequestSchema, storyRequestSchema, type RunEventDto } from '@orbit/contracts';
-import { createManagedRepository, OrbitStore, removeManagedRepository } from '@orbit/database';
+import { branchHead, createManagedRepository, OrbitStore, removeManagedRepository } from '@orbit/database';
 import { ZodError, z } from 'zod';
 
 import { hashPassword, verifyPassword } from './auth/password.ts';
@@ -23,6 +23,13 @@ declare module 'fastify' {
 
 function parse<T>(schema: { parse(value: unknown): T }, value: unknown): T {
   return schema.parse(value);
+}
+
+const auditableDenials = ['RUN_NOT_MERGEABLE', 'STALE_APPROVAL', 'STALE_DIFF'] as const;
+
+function denialReason(error: unknown): string {
+  const message = error instanceof Error ? error.message : '';
+  return (auditableDenials as readonly string[]).includes(message) ? message : 'RUN_NOT_MERGEABLE';
 }
 
 export async function createApp(options: { config: AppConfig; logger: boolean; logStream?: { write(message: string): void } }): Promise<FastifyInstance> {
@@ -66,7 +73,7 @@ export async function createApp(options: { config: AppConfig; logger: boolean; l
     }
     const code = error instanceof Error ? error.message : '';
     if (code === 'RUN_NOT_FOUND') return reply.status(404).send({ error: { code, message: 'Run not found.' } });
-    if (['STALE_APPROVAL', 'RUN_NOT_MERGEABLE', 'RUN_IDEMPOTENCY_CONFLICT', 'RUN_NOT_MERGING'].includes(code)) {
+    if (['STALE_APPROVAL', 'STALE_DIFF', 'RUN_NOT_MERGEABLE', 'MERGE_FAILED', 'RUN_IDEMPOTENCY_CONFLICT', 'RUN_NOT_MERGING'].includes(code)) {
       return reply.status(409).send({ error: { code, message: 'The run changed or is not ready for that action. Reload the evidence.' } });
     }
     const errorStatus = (error as { statusCode?: unknown }).statusCode;
@@ -240,7 +247,13 @@ export async function createApp(options: { config: AppConfig; logger: boolean; l
   app.post('/api/runs/:runId/approval', { preHandler: [authenticate, authorizeResource] }, async (request) => {
     const run = request.orbitRun!;
     const { commitSha } = parse(approvalRequestSchema, request.body);
-    const approved = await store.recordApproval(run.id, request.orbitUser.id, commitSha);
+    let approved;
+    try {
+      approved = await store.recordApproval(run.id, request.orbitUser.id, commitSha);
+    } catch (error) {
+      await store.appendEvent(run.id, 'approval.denied', { userId: request.orbitUser.id, commitSha, reason: denialReason(error) });
+      throw error;
+    }
     await store.appendEvent(run.id, 'human.approved', { userId: request.orbitUser.id, commitSha });
     return { run: publicRun(approved) };
   });
@@ -250,17 +263,29 @@ export async function createApp(options: { config: AppConfig; logger: boolean; l
     const { commitSha } = parse(mergeRequestSchema, request.body);
     const project = await store.getProject(request.orbitRun!.projectId, request.orbitUser.id);
     if (!project) return reply.status(404).send({ error: { code: 'NOT_FOUND', message: 'Resource not found.' } });
-    const run = await store.beginMerge(runId, request.orbitUser.id, commitSha);
+    const currentBaseCommitSha = await branchHead(project.repositoryPath, project.defaultBranch);
+    let run;
+    try {
+      run = await store.beginMerge(runId, request.orbitUser.id, commitSha, currentBaseCommitSha ?? '');
+    } catch (error) {
+      await store.appendEvent(runId, 'merge.denied', { userId: request.orbitUser.id, commitSha, reason: denialReason(error) });
+      throw error;
+    }
     await store.appendEvent(runId, 'merge.started', { commitSha });
     try {
-      const mergedCommitSha = await mergeApprovedCommit(project.repositoryPath, run);
+      const mergedCommitSha = await mergeApprovedCommit(project.repositoryPath, run, project.defaultBranch);
       await store.finishMerge(runId, mergedCommitSha, { type: 'user', id: request.orbitUser.id });
       await store.appendEvent(runId, 'merge.completed', { commitSha, mergedCommitSha });
       return { run: publicRun({ ...run, status: 'MERGED', mergedCommitSha }) };
     } catch (error) {
-      await store.failMerge(runId, error instanceof Error ? error.message : 'Merge failed', { type: 'user', id: request.orbitUser.id });
-      await store.appendEvent(runId, 'merge.failed', { message: 'The approved commit could not be merged. Reload the run.' });
-      throw error;
+      const safeCode = error instanceof Error && error.message === 'STALE_APPROVAL' ? 'STALE_APPROVAL' : 'MERGE_FAILED';
+      const safeMessage = safeCode === 'STALE_APPROVAL'
+        ? 'The approved commit or reviewed base changed before merge.'
+        : 'The approved commit could not be merged or pushed.';
+      await store.failMerge(runId, `${safeCode}: ${safeMessage}`, { type: 'user', id: request.orbitUser.id });
+      await store.appendEvent(runId, 'merge.failed', { reason: safeCode });
+      request.log.error({ code: safeCode }, 'Merge failed');
+      throw new Error(safeCode);
     }
   });
 
