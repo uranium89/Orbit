@@ -5,6 +5,7 @@ const workerConfigSchema = z.object({
   agentMode: z.enum(['fake', 'fa']).default('fake'),
   pollIntervalMs: z.number().int().min(50).max(60_000).default(250),
   runTimeoutMs: z.number().int().min(1_000).max(600_000).default(120_000),
+  leaseSeconds: z.number().int().min(5).max(3_600).default(120),
   healthPort: z.number().int().min(1).max(65_535).default(3001),
 }).strict();
 
@@ -15,6 +16,7 @@ const environmentNames: Record<keyof WorkerConfig, string> = {
   agentMode: 'ORBIT_AGENT_MODE',
   pollIntervalMs: 'ORBIT_POLL_INTERVAL_MS',
   runTimeoutMs: 'ORBIT_RUN_TIMEOUT_MS',
+  leaseSeconds: 'ORBIT_LEASE_SECONDS',
   healthPort: 'ORBIT_WORKER_HEALTH_PORT',
 };
 
@@ -24,6 +26,7 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
     agentMode: env.ORBIT_AGENT_MODE ?? 'fake',
     pollIntervalMs: Number(env.ORBIT_POLL_INTERVAL_MS ?? 250),
     runTimeoutMs: Number(env.ORBIT_RUN_TIMEOUT_MS ?? 120_000),
+    leaseSeconds: Number(env.ORBIT_LEASE_SECONDS ?? 120),
     healthPort: Number(env.ORBIT_WORKER_HEALTH_PORT ?? 3001),
   });
   if (result.success) return result.data;

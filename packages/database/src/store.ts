@@ -1,9 +1,9 @@
 import { readdir, readFile } from 'node:fs/promises';
-import { canMerge, type QualityGate } from '@orbit/core';
+import { assertTransition, canMerge, retryDecision, type QualityGate, type RunActor, type RunTransitionCause } from '@orbit/core';
 import type { RunStatus, StoryDto } from '@orbit/contracts';
 import { Pool, type PoolClient, type QueryResultRow } from 'pg';
 
-import { claimedRunDto, eventDto, gateDto, projectDto, runDto, storyDto, userDto, type ClaimedRun, type EvidenceRecord, type ProjectRecord, type RunRecord, type UserRecord } from './records.ts';
+import { claimedRunDto, eventDto, gateDto, projectDto, runDto, runTransitionDto, storyDto, userDto, type ClaimedRun, type EvidenceRecord, type ProjectRecord, type RunRecord, type RunTransitionRecord, type UserRecord } from './records.ts';
 import type { RunEventDto, StoryDto as PublicStoryDto } from '@orbit/contracts';
 
 export class OrbitStore {
@@ -167,23 +167,31 @@ export class OrbitStore {
     return result.rows[0] ? storyDto(result.rows[0]) : null;
   }
 
-  async createRun(input: { id: string; projectId: string; storyId: string; idempotencyKey: string }): Promise<{ run: RunRecord; created: boolean }> {
+  /**
+   * Idempotent dispatch. The upsert returns the winning row even when a
+   * concurrent request is still committing, so duplicate dispatches converge on
+   * one run instead of racing into a spurious conflict.
+   */
+  async createRun(input: { id: string; projectId: string; storyId: string; idempotencyKey: string; actor?: RunActor }): Promise<{ run: RunRecord; created: boolean }> {
     const branchName = `run/${input.id}`;
-    const inserted = await this.pool.query(
-      `INSERT INTO runs (id, project_id, story_id, status, idempotency_key, branch_name)
-       VALUES ($1, $2, $3, 'QUEUED', $4, $5)
-       ON CONFLICT (project_id, idempotency_key) DO NOTHING RETURNING *`,
-      [input.id, input.projectId, input.storyId, input.idempotencyKey, branchName],
-    );
-    if (inserted.rows[0]) return { run: runDto(inserted.rows[0]), created: true };
-    const existing = await this.pool.query(
-      'SELECT * FROM runs WHERE project_id = $1 AND idempotency_key = $2',
-      [input.projectId, input.idempotencyKey],
-    );
-    if (!existing.rows[0]) throw new Error('RUN_IDEMPOTENCY_CONFLICT');
-    const run = runDto(existing.rows[0]);
-    if (run.storyId !== input.storyId) throw new Error('RUN_IDEMPOTENCY_CONFLICT');
-    return { run, created: false };
+    const actor: RunActor = input.actor ?? { type: 'system', id: 'orbit-api' };
+    return this.transaction(async (client) => {
+      const result = await client.query(
+        `INSERT INTO runs (id, project_id, story_id, status, idempotency_key, branch_name)
+         VALUES ($1, $2, $3, 'QUEUED', $4, $5)
+         ON CONFLICT (project_id, idempotency_key) DO UPDATE SET idempotency_key = runs.idempotency_key
+         RETURNING *, (xmax = 0) AS created`,
+        [input.id, input.projectId, input.storyId, input.idempotencyKey, branchName],
+      );
+      const row = result.rows[0]!;
+      const run = runDto(row);
+      if (run.storyId !== input.storyId) throw new Error('RUN_IDEMPOTENCY_CONFLICT');
+      const created = row.created === true;
+      if (created) {
+        await this.recordTransition(client, { runId: run.id, from: null, to: 'QUEUED', cause: 'run.dispatched', actor, attempt: run.attempt, detail: { storyId: run.storyId } });
+      }
+      return { run, created };
+    });
   }
 
   async listRuns(projectId: string): Promise<RunRecord[]> {
@@ -241,53 +249,131 @@ export class OrbitStore {
     };
   }
 
+  /** Leases the oldest queued run. Expired leases are handled by reapExpiredRuns, never re-claimed in place. */
   async claimRun(workerId: string, leaseSeconds = 120): Promise<ClaimedRun | null> {
-    const result = await this.pool.query(
-      `WITH candidate AS (
-         SELECT id FROM runs
-         WHERE (status = 'QUEUED' OR (status IN ('RUNNING','TESTING') AND lease_until < now()))
-           AND attempt < max_attempts
-         ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1
-       ), claimed AS (
-         UPDATE runs SET status = 'RUNNING', attempt = attempt + 1, lease_owner = $1,
-           lease_until = now() + make_interval(secs => $2), error = NULL, updated_at = now()
-         WHERE id IN (SELECT id FROM candidate) RETURNING *
-       )
-       SELECT claimed.*, projects.repository_path, projects.default_branch,
-         stories.title AS story_title, stories.refined_story
-       FROM claimed JOIN projects ON projects.id = claimed.project_id
-       JOIN stories ON stories.id = claimed.story_id`,
-      [workerId, leaseSeconds],
-    );
-    return result.rows[0] ? claimedRunDto(result.rows[0]) : null;
+    if (!Number.isInteger(leaseSeconds) || leaseSeconds < 1) throw new Error('INVALID_LEASE_SECONDS');
+    return this.transaction(async (client) => {
+      const candidate = await client.query(
+        `SELECT runs.*, projects.repository_path, projects.default_branch,
+           stories.title AS story_title, stories.refined_story
+         FROM runs JOIN projects ON projects.id = runs.project_id
+         JOIN stories ON stories.id = runs.story_id
+         WHERE runs.status = 'QUEUED'
+         ORDER BY runs.created_at FOR UPDATE OF runs SKIP LOCKED LIMIT 1`,
+      );
+      const row = candidate.rows[0];
+      if (!row) return null;
+      assertTransition('QUEUED', 'RUNNING');
+      const claimed = await client.query(
+        `UPDATE runs SET status = 'RUNNING', attempt = attempt + 1, lease_owner = $2,
+           lease_until = now() + make_interval(secs => $3), error = NULL, updated_at = now()
+         WHERE id = $1 AND status = 'QUEUED' RETURNING *`,
+        [row.id, workerId, leaseSeconds],
+      );
+      const run = claimed.rows[0]!;
+      await this.recordTransition(client, {
+        runId: String(run.id), from: 'QUEUED', to: 'RUNNING', cause: 'lease.claimed',
+        actor: { type: 'worker', id: workerId }, attempt: Number(run.attempt), detail: { leaseSeconds },
+      });
+      return claimedRunDto({ ...row, ...run });
+    });
   }
 
-  async renewLease(runId: string, workerId: string, leaseSeconds = 120): Promise<void> {
-    await this.pool.query(
+  async renewLease(runId: string, workerId: string, leaseSeconds = 120): Promise<boolean> {
+    const result = await this.pool.query(
       `UPDATE runs SET lease_until = now() + make_interval(secs => $3), updated_at = now()
-       WHERE id = $1 AND lease_owner = $2 AND status IN ('RUNNING','TESTING')`,
+       WHERE id = $1 AND lease_owner = $2 AND status IN ('RUNNING','TESTING') AND lease_until > now()`,
       [runId, workerId, leaseSeconds],
     );
+    return (result.rowCount ?? 0) > 0;
   }
 
   async setTesting(runId: string, workerId: string): Promise<void> {
-    const result = await this.pool.query(
-      `UPDATE runs SET status = 'TESTING', updated_at = now()
-       WHERE id = $1 AND lease_owner = $2 AND status = 'RUNNING' RETURNING id`,
-      [runId, workerId],
-    );
-    if (!result.rows[0]) throw new Error('RUN_LEASE_LOST');
+    await this.transaction(async (client) => {
+      const current = await client.query('SELECT * FROM runs WHERE id = $1 AND lease_owner = $2 FOR UPDATE', [runId, workerId]);
+      if (!current.rows[0]) throw new Error('RUN_LEASE_LOST');
+      const run = runDto(current.rows[0]);
+      assertTransition(run.status, 'TESTING');
+      const updated = await client.query(
+        `UPDATE runs SET status = 'TESTING', updated_at = now()
+         WHERE id = $1 AND status = $2 AND lease_owner = $3 RETURNING id`,
+        [runId, run.status, workerId],
+      );
+      if (!updated.rows[0]) throw new Error('RUN_LEASE_LOST');
+      await this.recordTransition(client, {
+        runId, from: run.status, to: 'TESTING', cause: 'gates.started',
+        actor: { type: 'worker', id: workerId }, attempt: run.attempt,
+      });
+    });
   }
 
+  /** Applies the retry ceiling: below maxAttempts the run is re-queued, otherwise it becomes terminal FAILED. */
   async retryRun(runId: string, workerId: string, error: string): Promise<'QUEUED' | 'FAILED'> {
+    return this.transaction(async (client) => {
+      const current = await client.query('SELECT * FROM runs WHERE id = $1 AND lease_owner = $2 FOR UPDATE', [runId, workerId]);
+      if (!current.rows[0]) throw new Error('RUN_LEASE_LOST');
+      const run = runDto(current.rows[0]);
+      const next = retryDecision(run.attempt, run.maxAttempts);
+      assertTransition(run.status, next);
+      const updated = await client.query(
+        `UPDATE runs SET status = $3, error = $4, lease_owner = NULL, lease_until = NULL, updated_at = now()
+         WHERE id = $1 AND status = $2 AND lease_owner = $5 RETURNING id`,
+        [runId, run.status, next, error.slice(0, 2_000), workerId],
+      );
+      if (!updated.rows[0]) throw new Error('RUN_LEASE_LOST');
+      await this.recordTransition(client, {
+        runId, from: run.status, to: next,
+        cause: next === 'QUEUED' ? 'retry.scheduled' : 'attempts.exhausted',
+        actor: { type: 'worker', id: workerId }, attempt: run.attempt,
+        detail: { error: error.slice(0, 500) },
+      });
+      return next;
+    });
+  }
+
+  /**
+   * Reclaims runs whose worker disappeared. A run below the retry ceiling goes
+   * back to QUEUED so another worker can pick it up; otherwise it ends FAILED so
+   * worker loss always converges on an observable terminal state.
+   */
+  async reapExpiredRuns(limit = 10, actorId = 'orbit-reaper'): Promise<{ runId: string; from: RunStatus; to: RunStatus }[]> {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new Error('INVALID_REAP_LIMIT');
+    return this.transaction(async (client) => {
+      const expired = await client.query(
+        `SELECT id FROM runs WHERE status IN ('RUNNING','TESTING') AND lease_until < now()
+         ORDER BY lease_until FOR UPDATE SKIP LOCKED LIMIT $1`,
+        [limit],
+      );
+      const reaped: { runId: string; from: RunStatus; to: RunStatus }[] = [];
+      for (const row of expired.rows) {
+        const current = await client.query('SELECT * FROM runs WHERE id = $1', [String(row.id)]);
+        const run = runDto(current.rows[0]!);
+        const next = retryDecision(run.attempt, run.maxAttempts);
+        assertTransition(run.status, next);
+        const updated = await client.query(
+          `UPDATE runs SET status = $2, lease_owner = NULL, lease_until = NULL, error = $3, updated_at = now()
+           WHERE id = $1 AND status = $4 RETURNING id`,
+          [run.id, next, next === 'FAILED' ? 'LEASE_EXPIRED: retry ceiling reached' : 'LEASE_EXPIRED: worker lost; requeued', run.status],
+        );
+        if (!updated.rows[0]) continue;
+        await this.recordTransition(client, {
+          runId: run.id, from: run.status, to: next,
+          cause: next === 'FAILED' ? 'attempts.exhausted' : 'lease.expired',
+          actor: { type: 'system', id: actorId }, attempt: run.attempt,
+          detail: { previousLeaseOwner: run.leaseOwner, previousLeaseUntil: run.leaseUntil },
+        });
+        reaped.push({ runId: run.id, from: run.status, to: next });
+      }
+      return reaped;
+    });
+  }
+
+  async listTransitions(runId: string, after = 0, limit = 200): Promise<RunTransitionRecord[]> {
     const result = await this.pool.query(
-      `UPDATE runs SET status = CASE WHEN attempt < max_attempts THEN 'QUEUED' ELSE 'FAILED' END,
-         error = $3, lease_owner = NULL, lease_until = NULL, updated_at = now()
-       WHERE id = $1 AND lease_owner = $2 RETURNING status`,
-      [runId, workerId, error.slice(0, 2_000)],
+      'SELECT * FROM run_transitions WHERE run_id = $1 AND id > $2 ORDER BY id LIMIT $3',
+      [runId, after, Math.min(Math.max(limit, 1), 500)],
     );
-    if (!result.rows[0]) throw new Error('RUN_LEASE_LOST');
-    return result.rows[0].status as 'QUEUED' | 'FAILED';
+    return result.rows.map(runTransitionDto);
   }
 
   async completeRun(input: {
@@ -301,14 +387,25 @@ export class OrbitStore {
     diffStat: string;
   }): Promise<void> {
     await this.transaction(async (client) => {
+      const current = await client.query('SELECT * FROM runs WHERE id = $1 AND lease_owner = $2 FOR UPDATE', [input.runId, input.workerId]);
+      if (!current.rows[0]) throw new Error('RUN_LEASE_LOST');
+      const run = runDto(current.rows[0]);
+      const next: RunStatus = input.reviewStatus === 'approved' ? 'AWAITING_APPROVAL' : 'FAILED';
+      assertTransition(run.status, next);
       const updated = await client.query(
-        `UPDATE runs SET status = CASE WHEN $4 = 'approved' THEN 'AWAITING_APPROVAL' ELSE 'FAILED' END,
-           commit_sha = $3, review_status = $4, error = CASE WHEN $4 = 'approved' THEN NULL ELSE $5 END,
-           review_summary = $5, lease_owner = NULL, lease_until = NULL, updated_at = now()
-         WHERE id = $1 AND lease_owner = $2 AND status = 'TESTING' RETURNING id`,
-        [input.runId, input.workerId, input.commitSha, input.reviewStatus, input.reviewSummary],
+        `UPDATE runs SET status = $3,
+           commit_sha = $4, review_status = $5, error = CASE WHEN $5 = 'approved' THEN NULL ELSE $6 END,
+           review_summary = $6, lease_owner = NULL, lease_until = NULL, updated_at = now()
+         WHERE id = $1 AND status = $2 AND lease_owner = $7 RETURNING id`,
+        [input.runId, run.status, next, input.commitSha, input.reviewStatus, input.reviewSummary, input.workerId],
       );
       if (!updated.rows[0]) throw new Error('RUN_LEASE_LOST');
+      await this.recordTransition(client, {
+        runId: input.runId, from: run.status, to: next,
+        cause: input.reviewStatus === 'approved' ? 'gates.completed' : 'execution.failed',
+        actor: { type: 'worker', id: input.workerId }, attempt: run.attempt,
+        detail: { commitSha: input.commitSha, reviewStatus: input.reviewStatus, gates: input.gates.map((gate) => ({ id: gate.id, status: gate.status })) },
+      });
       await client.query('DELETE FROM quality_gates WHERE run_id = $1', [input.runId]);
       for (const gate of input.gates) {
         await client.query(
@@ -358,24 +455,75 @@ export class OrbitStore {
       const decision = canMerge({ status: run.status, gates: gateResult.rows.map(gateDto), reviewStatus: run.reviewStatus, humanApproval: run.humanApproval });
       if (!decision.allowed || run.humanApproval?.userId !== userId) throw new Error('RUN_NOT_MERGEABLE');
       if (run.commitSha !== commitSha || run.approvedCommitSha !== commitSha) throw new Error('STALE_APPROVAL');
-      await client.query("UPDATE runs SET status = 'MERGING', updated_at = now() WHERE id = $1", [runId]);
+      assertTransition(run.status, 'MERGING');
+      const updated = await client.query(
+        "UPDATE runs SET status = 'MERGING', updated_at = now() WHERE id = $1 AND status = $2 RETURNING id",
+        [runId, run.status],
+      );
+      if (!updated.rows[0]) throw new Error('RUN_NOT_MERGEABLE');
+      await this.recordTransition(client, {
+        runId, from: run.status, to: 'MERGING', cause: 'merge.requested',
+        actor: { type: 'user', id: userId }, attempt: run.attempt, detail: { commitSha },
+      });
       return { ...run, status: 'MERGING' };
     });
   }
 
-  async finishMerge(runId: string, mergedCommitSha: string): Promise<void> {
-    const result = await this.pool.query(
-      `UPDATE runs SET status = 'MERGED', merged_commit_sha = $2, updated_at = now()
-       WHERE id = $1 AND status = 'MERGING' RETURNING id`,
-      [runId, mergedCommitSha],
-    );
-    if (!result.rows[0]) throw new Error('RUN_NOT_MERGING');
+  async finishMerge(runId: string, mergedCommitSha: string, actor: RunActor = { type: 'system', id: 'orbit-api' }): Promise<void> {
+    await this.transaction(async (client) => {
+      const current = await client.query('SELECT * FROM runs WHERE id = $1 FOR UPDATE', [runId]);
+      if (!current.rows[0]) throw new Error('RUN_NOT_FOUND');
+      const run = runDto(current.rows[0]);
+      if (run.status !== 'MERGING') throw new Error('RUN_NOT_MERGING');
+      assertTransition(run.status, 'MERGED');
+      const updated = await client.query(
+        `UPDATE runs SET status = 'MERGED', merged_commit_sha = $2, error = NULL, updated_at = now()
+         WHERE id = $1 AND status = 'MERGING' RETURNING id`,
+        [runId, mergedCommitSha],
+      );
+      if (!updated.rows[0]) throw new Error('RUN_NOT_MERGING');
+      await this.recordTransition(client, {
+        runId, from: 'MERGING', to: 'MERGED', cause: 'merge.completed',
+        actor, attempt: run.attempt, detail: { mergedCommitSha },
+      });
+    });
   }
 
-  async failMerge(runId: string, error: string): Promise<void> {
-    await this.pool.query(
-      "UPDATE runs SET status = 'FAILED', error = $2, updated_at = now() WHERE id = $1 AND status = 'MERGING'",
-      [runId, error.slice(0, 2_000)],
+  /** Records a failed merge without touching an already terminal run. */
+  async failMerge(runId: string, error: string, actor: RunActor = { type: 'system', id: 'orbit-api' }): Promise<boolean> {
+    return this.transaction(async (client) => {
+      const current = await client.query('SELECT * FROM runs WHERE id = $1 FOR UPDATE', [runId]);
+      if (!current.rows[0]) return false;
+      const run = runDto(current.rows[0]);
+      if (run.status !== 'MERGING') return false;
+      assertTransition(run.status, 'FAILED');
+      const updated = await client.query(
+        `UPDATE runs SET status = 'FAILED', error = $2, updated_at = now()
+         WHERE id = $1 AND status = 'MERGING' RETURNING id`,
+        [runId, error.slice(0, 2_000)],
+      );
+      if (!updated.rows[0]) return false;
+      await this.recordTransition(client, {
+        runId, from: 'MERGING', to: 'FAILED', cause: 'merge.failed',
+        actor, attempt: run.attempt, detail: { error: error.slice(0, 500) },
+      });
+      return true;
+    });
+  }
+
+  private async recordTransition(client: PoolClient, input: {
+    runId: string;
+    from: RunStatus | null;
+    to: RunStatus;
+    cause: RunTransitionCause;
+    actor: RunActor;
+    attempt: number;
+    detail?: Record<string, unknown>;
+  }): Promise<void> {
+    await client.query(
+      `INSERT INTO run_transitions (run_id, from_status, to_status, cause, actor_type, actor_id, attempt, detail)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb)`,
+      [input.runId, input.from, input.to, input.cause, input.actor.type, input.actor.id.slice(0, 200), input.attempt, JSON.stringify(input.detail ?? {})],
     );
   }
 

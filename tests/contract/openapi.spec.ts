@@ -15,6 +15,7 @@ describe('OpenAPI public contract', () => {
       '/stories/{storyId}/runs',
       '/runs/{runId}',
       '/runs/{runId}/events',
+      '/runs/{runId}/transitions',
       '/runs/{runId}/evidence',
       '/runs/{runId}/approval',
       '/runs/{runId}/merge',
