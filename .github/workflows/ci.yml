@@ -155,6 +155,8 @@ jobs:
         run: docker compose up --build -d
       - name: 'Smoke (documented limit: 60s)'
         run: npm run test:smoke
+      - name: API acceptance (login -> gates/review -> approval -> merge)
+        run: npm run test:acceptance
       - name: Read-only performance scenario (30 users, p95 < 300ms, errors < 1%)
         run: npm run test:performance
       - name: Install Playwright Chromium
