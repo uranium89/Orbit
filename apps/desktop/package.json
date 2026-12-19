@@ -16,7 +16,7 @@
     "build:backend": "node scripts/build-backend.mjs"
   },
   "devDependencies": {
-    "electron": "^45.8.2",
+    "electron": "45.8.2",
     "esbuild": "^0.28.2"
   },
   "dependencies": {
