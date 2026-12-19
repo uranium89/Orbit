@@ -90,21 +90,45 @@ export class OrbitStore {
   }
 
   async createProject(id: string, ownerId: string, name: string, repositoryPath: string): Promise<ProjectRecord> {
-    const result = await this.pool.query(
-      'INSERT INTO projects (id, owner_id, name, repository_path) VALUES ($1, $2, $3, $4) RETURNING *',
-      [id, ownerId, name, repositoryPath],
-    );
-    return projectDto(result.rows[0]!);
+    return this.transaction(async (client) => {
+      const result = await client.query(
+        'INSERT INTO projects (id, owner_id, name, repository_path) VALUES ($1, $2, $3, $4) RETURNING *',
+        [id, ownerId, name, repositoryPath],
+      );
+      await client.query(
+        "INSERT INTO project_members (project_id, user_id, role) VALUES ($1, $2, 'owner')",
+        [id, ownerId],
+      );
+      return projectDto(result.rows[0]!);
+    });
   }
 
-  async listProjects(ownerId: string): Promise<ProjectRecord[]> {
-    const result = await this.pool.query('SELECT * FROM projects WHERE owner_id = $1 ORDER BY created_at DESC LIMIT 200', [ownerId]);
+  async listProjects(userId: string): Promise<ProjectRecord[]> {
+    const result = await this.pool.query(
+      `SELECT projects.* FROM projects
+       JOIN project_members ON project_members.project_id = projects.id
+       WHERE project_members.user_id = $1 ORDER BY projects.created_at DESC LIMIT 200`,
+      [userId],
+    );
     return result.rows.map(projectDto);
   }
 
-  async getProject(projectId: string, ownerId: string): Promise<ProjectRecord | null> {
-    const result = await this.pool.query('SELECT * FROM projects WHERE id = $1 AND owner_id = $2', [projectId, ownerId]);
+  async getProject(projectId: string, userId: string): Promise<ProjectRecord | null> {
+    const result = await this.pool.query(
+      `SELECT projects.* FROM projects
+       JOIN project_members ON project_members.project_id = projects.id
+       WHERE projects.id = $1 AND project_members.user_id = $2`,
+      [projectId, userId],
+    );
     return result.rows[0] ? projectDto(result.rows[0]) : null;
+  }
+
+  async addProjectMember(projectId: string, userId: string, role: 'owner' | 'member' = 'member'): Promise<void> {
+    await this.pool.query(
+      `INSERT INTO project_members (project_id, user_id, role) VALUES ($1, $2, $3)
+       ON CONFLICT (project_id, user_id) DO UPDATE SET role = EXCLUDED.role`,
+      [projectId, userId, role],
+    );
   }
 
   async createStory(projectId: string, input: { title: string; description: string; acceptanceCriteria: string }): Promise<PublicStoryDto> {
@@ -122,11 +146,12 @@ export class OrbitStore {
     return result.rows.map(storyDto);
   }
 
-  async getStory(storyId: string, ownerId: string): Promise<PublicStoryDto | null> {
+  async getStory(storyId: string, userId: string): Promise<PublicStoryDto | null> {
     const result = await this.pool.query(
-      `SELECT stories.* FROM stories JOIN projects ON projects.id = stories.project_id
-       WHERE stories.id = $1 AND projects.owner_id = $2`,
-      [storyId, ownerId],
+      `SELECT stories.* FROM stories
+       JOIN project_members ON project_members.project_id = stories.project_id
+       WHERE stories.id = $1 AND project_members.user_id = $2`,
+      [storyId, userId],
     );
     return result.rows[0] ? storyDto(result.rows[0]) : null;
   }
@@ -155,12 +180,13 @@ export class OrbitStore {
     return result.rows.map(runDto);
   }
 
-  async getRun(runId: string, ownerId?: string): Promise<RunRecord | null> {
-    const result = ownerId
+  async getRun(runId: string, userId?: string): Promise<RunRecord | null> {
+    const result = userId
       ? await this.pool.query(
-          `SELECT runs.* FROM runs JOIN projects ON projects.id = runs.project_id
-           WHERE runs.id = $1 AND projects.owner_id = $2`,
-          [runId, ownerId],
+          `SELECT runs.* FROM runs
+           JOIN project_members ON project_members.project_id = runs.project_id
+           WHERE runs.id = $1 AND project_members.user_id = $2`,
+          [runId, userId],
         )
       : await this.pool.query('SELECT * FROM runs WHERE id = $1', [runId]);
     return result.rows[0] ? runDto(result.rows[0]) : null;
@@ -289,7 +315,12 @@ export class OrbitStore {
 
   async recordApproval(runId: string, userId: string, commitSha: string): Promise<RunRecord> {
     return this.transaction(async (client) => {
-      const result = await client.query('SELECT * FROM runs WHERE id = $1 FOR UPDATE', [runId]);
+      const result = await client.query(
+        `SELECT runs.* FROM runs
+         JOIN project_members ON project_members.project_id = runs.project_id
+         WHERE runs.id = $1 AND project_members.user_id = $2 FOR UPDATE OF runs`,
+        [runId, userId],
+      );
       if (!result.rows[0]) throw new Error('RUN_NOT_FOUND');
       const run = runDto(result.rows[0]);
       if (run.status !== 'AWAITING_APPROVAL' || run.commitSha !== commitSha) throw new Error('STALE_APPROVAL');
@@ -304,7 +335,12 @@ export class OrbitStore {
 
   async beginMerge(runId: string, userId: string, commitSha: string): Promise<RunRecord> {
     return this.transaction(async (client) => {
-      const result = await client.query('SELECT * FROM runs WHERE id = $1 FOR UPDATE', [runId]);
+      const result = await client.query(
+        `SELECT runs.* FROM runs
+         JOIN project_members ON project_members.project_id = runs.project_id
+         WHERE runs.id = $1 AND project_members.user_id = $2 FOR UPDATE OF runs`,
+        [runId, userId],
+      );
       if (!result.rows[0]) throw new Error('RUN_NOT_FOUND');
       const run = runDto(result.rows[0]);
       const gateResult = await client.query('SELECT id, status FROM quality_gates WHERE run_id = $1', [runId]);
