@@ -1,0 +1,36 @@
+# electron-builder configuration for the desktop shell.
+#
+# The Electron main/preload bundles live in the asar; the self-contained backend
+# bundles, SQL migrations and the built web UI are shipped as extra resources so
+# they can be spawned as child processes and served over the local UI origin.
+appId: com.orbit.desktop
+productName: Orbit
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/main.cjs
+  - dist/preload.cjs
+  - package.json
+extraResources:
+  - from: dist/backend
+    to: backend
+  - from: dist/migrations
+    to: migrations
+  - from: ../web/dist
+    to: web
+asar: true
+# PostgreSQL binaries arrive through embedded-postgres; nothing native is rebuilt.
+npmRebuild: false
+linux:
+  target:
+    - AppImage
+    - deb
+  category: Development
+  maintainer: Orbit
+  synopsis: Local-first software factory
+  desktop:
+    entry:
+      Name: Orbit
+      Comment: Local-first software factory
+      Categories: Development;

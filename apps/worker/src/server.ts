@@ -33,7 +33,7 @@ const healthServer = createServer(async (request, response) => {
 });
 await new Promise<void>((resolve, reject) => {
   healthServer.once('error', reject);
-  healthServer.listen(config.healthPort, '0.0.0.0', () => {
+  healthServer.listen(config.healthPort, config.healthHost, () => {
     healthServer.off('error', reject);
     resolve();
   });

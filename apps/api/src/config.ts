@@ -11,6 +11,7 @@ const configSchema = z
     sessionSecret: z.string().min(32).max(1024),
     repositoryRoot: z.string().min(1),
     agentMode: z.enum(['fake', 'fa']),
+    host: z.string().min(1).default('0.0.0.0'),
     port: z.number().int().min(1).max(65_535).default(3000),
     cookieSecure: z.boolean().default(false),
   })
@@ -25,6 +26,7 @@ const environmentNames: Record<keyof AppConfig, string> = {
   sessionSecret: 'ORBIT_SESSION_SECRET',
   repositoryRoot: 'ORBIT_REPOSITORY_ROOT',
   agentMode: 'ORBIT_AGENT_MODE',
+  host: 'ORBIT_BIND_HOST',
   port: 'PORT',
   cookieSecure: 'COOKIE_SECURE',
 };
@@ -37,6 +39,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     sessionSecret: env.ORBIT_SESSION_SECRET,
     repositoryRoot: env.ORBIT_REPOSITORY_ROOT ?? '/data/repositories',
     agentMode: env.ORBIT_AGENT_MODE ?? 'fake',
+    host: env.ORBIT_BIND_HOST ?? '0.0.0.0',
     port: Number(env.PORT ?? 3000),
     cookieSecure: env.COOKIE_SECURE === 'true',
   });

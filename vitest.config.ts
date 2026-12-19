@@ -15,7 +15,7 @@ export default defineConfig({
       // All server-side production code is measured, including files no test
       // imports yet. The web UI is covered by the Playwright UI/a11y suites
       // instead: its behaviour lives in a real browser, not in Vitest.
-      include: ['apps/api/src/**/*.ts', 'apps/worker/src/**/*.ts', 'packages/*/src/**/*.ts'],
+      include: ['apps/api/src/**/*.ts', 'apps/worker/src/**/*.ts', 'apps/desktop/src/**/*.ts', 'packages/*/src/**/*.ts'],
       exclude: [
         'apps/web/**',
         'tests/**',
@@ -23,6 +23,14 @@ export default defineConfig({
         '**/server.ts',
         '**/index.ts',
         'packages/database/src/migrate.ts',
+        // Electron entrypoints and process wiring need a display and a real
+        // embedded PostgreSQL; scripts/desktop-smoke.mjs exercises them end to end.
+        'apps/desktop/src/main.ts',
+        'apps/desktop/src/preload.ts',
+        'apps/desktop/src/backend.ts',
+        'apps/desktop/src/postgres.ts',
+        'apps/desktop/src/child-process.ts',
+        'apps/desktop/src/ipc.ts',
       ],
       thresholds: {
         statements: 80,

@@ -24,7 +24,7 @@
     "test:fuzz": "vitest run tests/fuzz --testTimeout=5000",
     "test:property": "vitest run tests/property",
     "test:mutation": "stryker run",
-    "test:coverage": "vitest run tests/domain tests/unit tests/contract tests/component tests/functional tests/security --coverage",
+    "test:coverage": "vitest run tests/domain tests/unit tests/desktop tests/contract tests/component tests/functional tests/security --coverage",
     "test:performance": "node scripts/performance.mjs",
     "test:a11y": "playwright test --grep @a11y",
     "test:ui": "playwright test",
@@ -36,7 +36,11 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "test:desktop": "node scripts/desktop-smoke.mjs",
+    "test:desktop:bundled": "npm run build -w @orbit/desktop && node scripts/desktop-smoke.mjs --bundled",
+    "package:desktop": "npm run package -w @orbit/desktop",
+    "test:desktop:unit": "vitest run tests/desktop"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.11.1",

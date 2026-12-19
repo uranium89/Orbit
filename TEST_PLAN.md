@@ -217,3 +217,34 @@ Real-artifact evidence (Compose stack at http://127.0.0.1:8080, deterministic fa
 - `npm run test:mutation` passes: 99.15% (116 killed, 1 survived).
 - `npm run audit` passes: no high/critical advisories (14 moderate, `RR-4`).
 - Known gaps: no live `fa` model run (`RR-7`) and no moderated usability session (`RR-8`) are recorded; both are listed as deferred follow-ups in `docs/release-evidence.md`.
+
+## Issue #21: Electron desktop app with a self-contained local backend
+
+Scope: a hardened Electron shell (`apps/desktop`) that supervises embedded PostgreSQL, the API and the worker, bootstraps first-run data under `userData`, serves the existing web UI from a loopback origin, and packages for Linux. No Docker or Compose is involved.
+
+| #   | Type                 | Status      | Command or artifact                                            | Reason                                                                                                                                                                                                               |
+| --- | -------------------- | ----------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Unit tests           | run         | `npm run test:desktop:unit`                                    | Process supervisor start/stop/crash/backoff/rollback, port selection and busy-port errors, settings bootstrap and permissions, runtime layout, UI server static/proxy/traversal behavior.                            |
+| 2   | Component tests      | run (smoke) | `npm run test:desktop` / `npm run test:desktop:bundled`        | Real embedded PostgreSQL, migrations, API, worker and UI origin: login, project and story creation, then clean shutdown. No Docker.                                                                                  |
+| 5   | Acceptance tests     | run (smoke) | `npm run test:desktop`                                         | The acceptance path (UI origin reachable, admin login, create project/story) without Docker or Compose.                                                                                                              |
+| 6   | Regression tests     | run         | `npx vitest run tests/domain/run-policy.spec.ts`               | Merge remains fail closed with explicit human approval; unchanged by this issue.                                                                                                                                     |
+| 9   | Property-based tests | skip        | `npm run test:property`                                        | No parser or run-state code changed.                                                                                                                                                                                 |
+| 12  | Static analysis      | run         | `npm run typecheck`                                            | Strict TypeScript over the Electron main/preload, backend wiring and tests.                                                                                                                                          |
+| 13  | Lint tests           | run         | `npm run lint`                                                 | Electron sources, tests and the bundled-output ignore list.                                                                                                                                                          |
+| 15  | Performance tests    | skip        | none                                                           | Startup time has no agreed baseline; the supervisor waits on real health checks.                                                                                                                                     |
+| 18  | UI/UX tests          | run         | `npm run test:ui`                                              | The renderer is the existing, already-tested web UI; the desktop origin serves the same assets.                                                                                                                      |
+| 19  | Penetration tests    | run         | `npm run test:security`                                        | Existing API authorization matrix remains the authority; the desktop UI server adds traversal and method tests.                                                                                                      |
+| 20  | Threat modeling      | run         | Design `securityReview`; `git diff --check`; secret inspection | contextIsolation/sandbox/no nodeIntegration, minimal preload bridge, denied navigation/window-open/permissions, loopback-only binds, 0600 settings, no secrets in IPC, process-group shutdown, path traversal guard. |
+
+Contract-first check: `npm run test:desktop:unit` failed before implementation (`4 files failed: Cannot find module apps/desktop/src/...`) and passes after.
+
+Real-artifact evidence:
+
+- `npm run typecheck` passes.
+- `npm run lint` passes (0 errors; pre-existing web warnings only).
+- `npm run test:unit` passes unchanged: 9 files, 61 tests (the desktop specs live in `tests/desktop` so the documented 10 s unit limit is not affected).
+- `npm run test:desktop:unit` passes: 4 files, 28 tests (ports, supervisor, bootstrap, UI server).
+- `npm run test:desktop` passes: embedded PostgreSQL + migrations + API + worker + UI origin; admin login, project and story creation; clean shutdown.
+- `npm run test:desktop:bundled` passes against the esbuild backend bundles used by the package.
+- `npm run build -w @orbit/desktop` produces `dist/main.cjs`, `dist/preload.cjs`, `dist/backend/{api,worker,migrate}.mjs` and `dist/migrations/`.
+- Packaged Electron run under xvfb is not automated in this checkout: the Electron npm binary download is an install script and this environment's npm policy blocks install scripts. The non-blocking CI `desktop` job runs `electron-builder --linux dir` where the binary is available.

@@ -188,6 +188,39 @@ jobs:
         if: always()
         run: docker compose down -v
 
+  # Non-blocking on purpose: Electron packaging downloads a ~100 MB binary and
+  # produces a desktop artifact, so it is not part of the aggregate
+  # `ci-required` status. The unit tests and the headless backend smoke run here
+  # too; the pure modules are also covered by the required unit job.
+  desktop:
+    name: desktop / Electron package (non-blocking)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - name: Desktop unit tests (ports / supervisor / bootstrap / UI server)
+        run: npm run test:desktop:unit
+      - name: Build web assets and desktop bundles
+        run: npm run build -w @orbit/web && npm run build -w @orbit/desktop
+      - name: Headless desktop backend smoke (embedded PostgreSQL, no Docker)
+        run: node scripts/desktop-smoke.mjs --bundled
+      - name: Package unpacked Linux app
+        run: npm run package:dir -w @orbit/desktop
+      - name: Upload packaged app
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-linux-unpacked
+          path: apps/desktop/release/
+          if-no-files-found: ignore
+          retention-days: 14
+
   required:
     name: ci-required
     # Single aggregate check to configure as the protected-branch required status:
