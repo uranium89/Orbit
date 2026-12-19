@@ -1,0 +1,136 @@
+# Orbit
+
+Orbit is a strict TypeScript npm-workspaces monorepo. This foundation provides the API, web bootstrap, worker, shared contracts, versioned PostgreSQL migrations, and a local Linux Docker Compose stack. Product workflows and agent execution are not configured by this setup.
+
+## Prerequisites
+
+- Linux with Docker Engine and Docker Compose v2
+- Node.js 22.19 or newer and npm (Node.js 24 is used in the containers)
+
+## Clean-checkout setup
+
+1. Install the locked workspace dependencies:
+
+   ```sh
+   npm ci
+   ```
+
+2. Create local configuration. `.env` is ignored by Git; never commit it.
+
+   ```sh
+   cp .env.example .env
+   ```
+
+   Replace all three empty values in `.env`. `POSTGRES_PASSWORD` and `ORBIT_ADMIN_PASSWORD` must contain at least 12 characters, and `ORBIT_SESSION_SECRET` must contain at least 32. Use a URL-safe PostgreSQL password because Compose places it in `DATABASE_URL`. For example, `openssl rand -hex 24` generates a suitable password and `openssl rand -hex 32` generates a suitable session secret. Do not paste production credentials into this local file.
+
+3. Build and start PostgreSQL, run migrations, and start the applications:
+
+   ```sh
+   docker compose up --build -d
+   ```
+
+   The one-shot `migrate` service runs after PostgreSQL is healthy. API and worker start only after migration exits successfully; web starts after both are healthy.
+
+4. Verify the deployment:
+
+   ```sh
+   docker compose ps -a
+   npm run test:smoke
+   ```
+
+   The smoke command requires all four long-running services to report `healthy`, requires `migrate` to have exited `0`, and checks the web page and API liveness/readiness. It prints the actual HTTP status and JSON readiness body. Open `http://localhost:8080` (or your `ORBIT_HTTP_PORT`).
+
+5. Stop the stack without deleting data:
+
+   ```sh
+   docker compose down
+   ```
+
+   To intentionally erase the local PostgreSQL database and managed repositories, use `docker compose down -v`.
+
+## Configuration
+
+Compose reads `.env` automatically. Missing required values fail interpolation before containers start; invalid API/worker values fail process startup with the environment variable name and validation reason. Secret values are not included in validation errors.
+
+| Variable | Required | Default | Constraint |
+| --- | --- | --- | --- |
+| `POSTGRES_USER` | no | `orbit` | PostgreSQL role name |
+| `POSTGRES_PASSWORD` | yes | none | At least 12 characters; URL-safe for Compose |
+| `POSTGRES_DB` | no | `orbit` | PostgreSQL database name |
+| `ORBIT_ADMIN_EMAIL` | no | `admin@example.com` | Valid email |
+| `ORBIT_ADMIN_PASSWORD` | yes | none | 12–1024 characters |
+| `ORBIT_SESSION_SECRET` | yes | none | 32–1024 characters |
+| `ORBIT_HTTP_PORT` | no | `8080` | Host port for web |
+| `ORBIT_AGENT_MODE` | no | `fake` | Existing adapter selector; agent execution is outside this foundation |
+| `ORBIT_POLL_INTERVAL_MS` | no | `250` | Worker queue poll interval, 50–60000 ms |
+| `ORBIT_RUN_TIMEOUT_MS` | no | `120000` | Worker agent timeout, 1000–600000 ms |
+| `ORBIT_WORKER_HEALTH_PORT` | no | `3001` | Internal worker health port |
+| `COOKIE_SECURE` | no | `false` | Set to `true` only when serving over HTTPS |
+
+The Compose file constructs internal `DATABASE_URL` values. API listens internally on port `3000`; worker health listens internally on `3001`. Only web is published to the host, on `127.0.0.1` by default. For smoke against a different address, set `ORBIT_BASE_URL`; set `ORBIT_HTTP_PORT` in the shell as well when using a non-default published port.
+
+## Authentication and authorization
+
+The API bootstraps the configured admin user at startup; there is no public registration endpoint. `POST /api/auth/login` verifies a scrypt password hash and creates a PostgreSQL-backed session. Only a SHA-256 hash of the random session token is stored. The `orbit_session` cookie is `HttpOnly`, `SameSite=Strict`, `Path=/`, expires after 12 hours, and adds `Secure` only when `COOKIE_SECURE=true` (use that behind HTTPS). Login attempts are rate limited per client address.
+
+Project access is governed by `project_members`. Creating a project records its creator as the owner member, and the migration backfills existing project owners. Every project, story, run, event, evidence, approval, and merge route resolves the requested identifier through that membership policy; a non-member receives the same `404` as a missing resource. Approval and merge mutations re-check membership inside their database transactions. The merge remains fail closed and still requires the recorded human approval.
+
+## Migrations
+
+Versioned SQL files live in `packages/database/migrations/`. `OrbitStore.migrate()` records applied filenames in `schema_migrations`, uses the existing PostgreSQL advisory lock, and applies each new file in a transaction. Startup migration is idempotent.
+
+The normal Compose startup runs migrations automatically. To run the one-shot migration again without restarting the applications:
+
+```sh
+docker compose run --rm migrate
+```
+
+For a host-managed PostgreSQL instance, set a valid URL explicitly and run:
+
+```sh
+DATABASE_URL='postgresql://USER:PASSWORD@HOST:5432/DATABASE' npm run db:migrate
+```
+
+Add future migrations as new sorted `.sql` files; do not edit a migration after it has been deployed.
+
+## Health and verification
+
+| Surface | Endpoint/check | Meaning |
+| --- | --- | --- |
+| PostgreSQL | `pg_isready` | Accepting database connections |
+| API | `GET /health/live` | HTTP process is live; no database required |
+| API | `GET /health/ready` | `SELECT 1` succeeds against PostgreSQL |
+| Worker | `GET /health/ready` on internal port 3001 | Worker HTTP process and PostgreSQL are ready |
+| Web | `GET /health/web` on internal port 8080 | Nginx is serving the web container |
+
+Web proxies `/health/*` and `/api/*` to API, so browser and smoke requests use the same published origin. A successful readiness response is:
+
+```json
+{"status":"ready","database":"connected"}
+```
+
+Run the repository checks with:
+
+```sh
+npm ci
+npm run typecheck
+npm run test:unit
+```
+
+The real-PostgreSQL component and deployment checks are:
+
+```sh
+npm run test:component
+npm run test:contract
+npm run test:smoke
+```
+
+## Local security boundaries
+
+- PostgreSQL, API, and worker have no host-published ports; web is the only ingress and binds to `127.0.0.1` by default.
+- API and worker run as the unprivileged `node` user with Linux capabilities dropped and `no-new-privileges` enabled.
+- Database credentials and local secrets come only from ignored `.env` values. `.env.example` intentionally contains empty credential placeholders.
+- Backend images install from `package-lock.json` with `npm ci`; container base images use explicit versioned tags.
+- Migration files are trusted, reviewed repository inputs. Runtime request and environment data are never executed as SQL migration filenames.
+
+For startup failures, inspect `docker compose ps -a` and `docker compose logs migrate api worker web`. Configuration errors identify the variable to fix without printing its secret value.
