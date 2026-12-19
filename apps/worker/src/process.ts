@@ -1,9 +1,30 @@
 import { spawn } from 'node:child_process';
 
-export function runGate(command: string, cwd: string, timeoutMs: number): Promise<{ code: number | null; output: string }> {
-  const child = spawn('/bin/sh', ['-c', command], {
-    cwd,
-    env: { PATH: process.env.PATH ?? '/usr/local/bin:/usr/bin:/bin', HOME: '/tmp', TMPDIR: '/tmp', CI: '1' },
+import { assertWorkspacePath, buildAgentEnvironment, isolateCommand, prepareAgentWorkspace } from './isolation.ts';
+
+export interface GateOptions {
+  maxFileBytes?: number;
+  maxOpenFiles?: number;
+  prlimitPath?: string | null;
+}
+
+/**
+ * Runs a repository-declared quality gate inside the checkout with the same
+ * credential-free environment and rlimits as the agent, plus a process-group
+ * timeout kill and bounded output.
+ */
+export function runGate(command: string, cwd: string, timeoutMs: number, options: GateOptions = {}): Promise<{ code: number | null; output: string }> {
+  const workspace = assertWorkspacePath(cwd);
+  prepareAgentWorkspace(workspace);
+  const isolated = isolateCommand({ executable: '/bin/sh', args: ['-c', command] }, {
+    timeoutMs,
+    ...(options.maxFileBytes !== undefined ? { maxFileBytes: options.maxFileBytes } : {}),
+    ...(options.maxOpenFiles !== undefined ? { maxOpenFiles: options.maxOpenFiles } : {}),
+    ...(options.prlimitPath !== undefined ? { prlimitPath: options.prlimitPath } : {}),
+  });
+  const child = spawn(isolated.executable, isolated.args, {
+    cwd: workspace,
+    env: buildAgentEnvironment({ workspace }),
     detached: true,
     stdio: ['ignore', 'pipe', 'pipe'],
   });

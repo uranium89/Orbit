@@ -1,13 +1,33 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { appendFile, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
-import { parseOrbitConfig } from '@orbit/contracts';
+import { parseOrbitConfig, type AgentRecord } from '@orbit/contracts';
 import { redact, redactText, reviewEvidence, type QualityGate } from '@orbit/core';
 import { git, OrbitStore, type ClaimedRun } from '@orbit/database';
 
 import type { AgentAdapter } from './agent.ts';
 import { executeAgent } from './agent.ts';
 import { runGate } from './process.ts';
+
+const MAX_EVENT_PAYLOAD_BYTES = 32_768;
+
+export function agentEventType(record: AgentRecord): string {
+  return `agent.${record.type.replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 64)}`;
+}
+
+/** Bounds and redacts an untrusted agent record before it is persisted or streamed. */
+export function boundedAgentPayload(record: AgentRecord, secrets: readonly string[]): Record<string, unknown> {
+  const redacted = redact(record, secrets) as Record<string, unknown>;
+  const serialized = JSON.stringify(redacted);
+  const bytes = Buffer.byteLength(serialized, 'utf8');
+  if (bytes <= MAX_EVENT_PAYLOAD_BYTES) return redacted;
+  const message = typeof redacted.message === 'string' ? redacted.message.slice(0, 2_000) : '';
+  return { truncated: true, type: redacted.type, message: redactText(message, secrets), originalBytes: bytes };
+}
+
+function boundedText(text: string, max = 20_000): string {
+  return text.length > max ? `${text.slice(0, max)}\n[truncated]` : text;
+}
 
 function secretValues(): string[] {
   const secrets: string[] = [];
@@ -32,6 +52,8 @@ async function executeClaim(store: OrbitStore, adapter: AgentAdapter, run: Claim
     await git(['checkout', '-b', run.branchName], workspace);
     await git(['config', 'user.email', 'orbit-agent@localhost'], workspace);
     await git(['config', 'user.name', 'Orbit agent'], workspace);
+    // Agent HOME/TMPDIR live inside the checkout; keep them out of the delivered diff.
+    await appendFile(resolve(workspace, '.git/info/exclude'), '\n.orbit-agent/\n');
     await store.renewLease(run.id, workerId, leaseSeconds);
     const result = await executeAgent(adapter, {
       cwd: workspace,
@@ -40,10 +62,16 @@ async function executeClaim(store: OrbitStore, adapter: AgentAdapter, run: Claim
       runId: run.id,
     });
     for (const record of result.records) {
-      await store.appendEvent(run.id, `agent.${record.type}`, redact(record, secrets) as Record<string, unknown>);
+      await store.appendEvent(run.id, agentEventType(record), boundedAgentPayload(record, secrets));
     }
-    if (result.stderr) await store.appendEvent(run.id, 'agent.stderr', { message: redactText(result.stderr, secrets) });
-    if (result.errors.length > 0) throw new Error(`Agent emitted ${result.errors.length} invalid JSONL record(s)`);
+    if (result.stderr) await store.appendEvent(run.id, 'agent.stderr', { message: boundedText(redactText(result.stderr, secrets), 8_000) });
+    if (result.errors.length > 0) {
+      await store.appendEvent(run.id, 'agent.records.invalid', {
+        count: result.errors.length,
+        errors: result.errors.slice(0, 10).map((error) => redactText(error, secrets)),
+      });
+      throw new Error(`Agent emitted ${result.errors.length} invalid JSONL record(s)`);
+    }
     if (result.exitCode !== 0) throw new Error(`Agent exited with code ${result.exitCode ?? 'timeout'}`);
 
     await store.setTesting(run.id, workerId);
@@ -53,7 +81,7 @@ async function executeClaim(store: OrbitStore, adapter: AgentAdapter, run: Claim
     for (const gate of config.gates) {
       await store.renewLease(run.id, workerId, leaseSeconds);
       const result = await runGate(gate.command, workspace, gate.timeoutMs);
-      const output = redactText(result.output, secrets);
+      const output = boundedText(redactText(result.output, secrets));
       gates.push({ id: gate.id, status: result.code === 0 ? 'passed' : 'failed', output });
       await store.appendEvent(run.id, 'gate.completed', { id: gate.id, status: result.code === 0 ? 'passed' : 'failed', output });
     }

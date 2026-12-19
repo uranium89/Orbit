@@ -1,6 +1,13 @@
 import { writeFileSync } from 'node:fs';
 
-const prompt = JSON.parse(process.argv.at(-1));
+const rawPrompt = process.argv.at(-1) ?? '';
+let prompt;
+try {
+  prompt = JSON.parse(rawPrompt);
+} catch {
+  prompt = { refinedStory: rawPrompt };
+}
+if (typeof prompt !== 'object' || prompt === null) prompt = { refinedStory: String(prompt) };
 const emit = (record) => console.log(JSON.stringify(record));
 const story = String(prompt.refinedStory ?? prompt.title ?? 'Refined story');
 
