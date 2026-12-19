@@ -97,6 +97,7 @@ export interface RunDto {
   maxAttempts: number;
   branchName: string;
   commitSha: string | null;
+  baseCommitSha: string | null;
   mergedCommitSha: string | null;
   reviewStatus: 'pending' | 'approved' | 'rejected';
   humanApproval: { userId: string; approvedAt: string } | null;

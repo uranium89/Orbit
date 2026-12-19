@@ -43,3 +43,33 @@ Thresholds: unit suite ≤ 10 seconds; component, functional and security suites
 - `npm run test:component` passes against a real PostgreSQL testcontainer: 3 files, 21 tests.
 - `npm run test:functional` passes against a real PostgreSQL testcontainer: 2 files, 5 tests.
 - `npm run test:security` passes against a real PostgreSQL testcontainer: 1 file, 4 tests.
+
+## Issue #6: quality gates, review evidence and human-approved merge
+
+Scope: gate execution/persistence, independent review evidence, exact diff and commit evidence, explicit human approval, authorized merge/push, and fail-closed authorization across core, API, worker and Git boundaries.
+
+| # | Type | Status | Command or artifact | Reason |
+| --- | --- | --- | --- | --- |
+| 1 | Unit tests | run | `npm run test:unit` | Merge-policy regression plus new readiness/freshness policy cases. |
+| 2 | Component tests | run | `npm run test:component` | Real PostgreSQL: worker records base commit, gates, review and diff; store enforces approval before merge. |
+| 3 | Functional tests | run | `npm run test:functional` | Real API + bare git repository: approval-to-merge/push, denial before approval, forged commit approval. |
+| 4 | Contract tests | run | `npm run test:contract` | OpenAPI refs resolve after documenting RunDto, QualityGate and Evidence. |
+| 6 | Regression tests | run | `npx vitest run tests/domain/run-policy.spec.ts` | Existing canMerge denial cases unchanged; authorizeMerge freshness cases added. |
+| 8 | Fuzz tests | skip | `npm run test:fuzz` | No parser or agent-record code changed in this issue. |
+| 9 | Property-based tests | run | `npm run test:property` | Run-state and redaction properties still hold. |
+| 12 | Static analysis | run | `npm run typecheck` | Strict TypeScript across API, worker, web, database, contracts and tests. |
+| 18 | UI/UX tests | run (build) | `npm run build -w @orbit/web` | Run page exposes gates, review, exact diff, proposed commit and approval/merge actions; verified by production build and typecheck. |
+| 19 | Penetration tests | run | `npm run test:security` | Forged/member approval, approval before review, stale base diff, rewritten run branch and credential-environment boundary. |
+| 20 | Threat modeling | run | Design `securityReview`; `git diff --check`; secret inspection | Approval bound to commit, base freshness re-checked at merge, git config/credential helpers disabled, safe error messages, denial events audited. |
+
+Contract-first check: `npx vitest run tests/domain/run-policy.spec.ts` failed before implementation (`6 failed | 5 passed`: `authorizeMerge`/`mergeReadiness` not exported) and passes after (11 tests).
+
+Real-artifact evidence:
+- `npm run typecheck` passes.
+- `npm run test:unit` passes: 9 files, 59 tests.
+- `npm run test:contract` passes: 5 files, 32 tests.
+- `npm run test:property` passes: 3 files, 13 tests.
+- `npm run test:component` passes against a real PostgreSQL testcontainer: 3 files, 22 tests (including an agent rewriting `.orbit.yml`; the gates from the reviewed base still run).
+- `npm run test:functional` passes against a real PostgreSQL testcontainer: 3 files, 8 tests.
+- `npm run test:security` passes against a real PostgreSQL testcontainer: 2 files, 9 tests.
+- `npm run build -w @orbit/web` passes.

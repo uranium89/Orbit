@@ -15,6 +15,7 @@ export function publicRun(run: RunRecord): RunDto {
     maxAttempts: run.maxAttempts,
     branchName: run.branchName,
     commitSha: run.commitSha,
+    baseCommitSha: run.baseCommitSha,
     mergedCommitSha: run.mergedCommitSha,
     reviewStatus: run.reviewStatus,
     humanApproval: run.humanApproval,

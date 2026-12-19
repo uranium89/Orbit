@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { canMerge, type RunApprovalState } from '../../apps/api/src/domain/run-policy';
+import { authorizeMerge, canMerge, mergeReadiness, type MergeAuthorizationState, type RunApprovalState } from '../../apps/api/src/domain/run-policy';
 
 const readyToMerge: RunApprovalState = {
   status: 'AWAITING_APPROVAL',
@@ -27,5 +27,38 @@ describe('merge approval policy', () => {
     ['a run still executing', { ...readyToMerge, status: 'TESTING' as const }],
   ])('rejects merging with %s', (_reason, state) => {
     expect(canMerge(state)).toEqual({ allowed: false, reason: 'RUN_NOT_MERGEABLE' });
+  });
+});
+
+const authorized: MergeAuthorizationState = {
+  ...readyToMerge,
+  commitSha: 'a'.repeat(40),
+  approvedCommitSha: 'a'.repeat(40),
+  baseCommitSha: 'b'.repeat(40),
+  currentBaseCommitSha: 'b'.repeat(40),
+};
+
+describe('merge authorization freshness', () => {
+  it('allows only the exact approved commit on the reviewed base', () => {
+    expect(authorizeMerge(authorized)).toEqual({ allowed: true });
+  });
+
+  it.each([
+    ['a stale approval for another commit', { ...authorized, approvedCommitSha: 'c'.repeat(40) }, 'STALE_APPROVAL'],
+    ['a missing approved commit', { ...authorized, approvedCommitSha: null }, 'STALE_APPROVAL'],
+    ['a base branch that moved after review', { ...authorized, currentBaseCommitSha: 'd'.repeat(40) }, 'STALE_DIFF'],
+    ['a missing reviewed base commit', { ...authorized, baseCommitSha: null }, 'STALE_DIFF'],
+  ] as [string, MergeAuthorizationState, string][])('denies %s', (_reason, state, expected) => {
+    expect(authorizeMerge(state)).toEqual({ allowed: false, reason: expected });
+  });
+});
+
+describe('approval readiness', () => {
+  it('requires a mergeable state with passed gates and approved review before human approval', () => {
+    expect(mergeReadiness({ status: 'AWAITING_APPROVAL', gates: readyToMerge.gates, reviewStatus: 'approved' })).toBeNull();
+    expect(mergeReadiness({ status: 'AWAITING_APPROVAL', gates: [{ id: 'tests', status: 'failed' }], reviewStatus: 'approved' })).toBe('RUN_NOT_MERGEABLE');
+    expect(mergeReadiness({ status: 'AWAITING_APPROVAL', gates: [], reviewStatus: 'approved' })).toBe('RUN_NOT_MERGEABLE');
+    expect(mergeReadiness({ status: 'AWAITING_APPROVAL', gates: readyToMerge.gates, reviewStatus: 'rejected' })).toBe('RUN_NOT_MERGEABLE');
+    expect(mergeReadiness({ status: 'TESTING', gates: readyToMerge.gates, reviewStatus: 'approved' })).toBe('RUN_NOT_MERGEABLE');
   });
 });
