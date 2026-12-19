@@ -63,13 +63,19 @@ export function ProjectsPage() {
 
       {error && (
         <div id="projects-error">
-          <p className="form-error" role="alert">{error}</p>
-          <button className="secondary" onClick={() => void load()}>Try again</button>
+          <p className="form-error" role="alert">
+            {error}
+          </p>
+          <button className="secondary" onClick={() => void load()}>
+            Try again
+          </button>
         </div>
       )}
 
       {projects === null ? (
-        <p className="muted" role="status">Loading projects…</p>
+        <p className="muted" role="status">
+          Loading projects…
+        </p>
       ) : projects.length === 0 ? (
         <p className="empty">No projects yet. Create one above to give runs a repository.</p>
       ) : (
@@ -78,7 +84,9 @@ export function ProjectsPage() {
             <li key={project.id}>
               <a className="project-link" href={`#/projects/${project.id}`}>
                 <span className="project-name">{project.name}</span>
-                <span className="muted">on {project.defaultBranch}, created {formatDate(project.createdAt)}</span>
+                <span className="muted">
+                  on {project.defaultBranch}, created {formatDate(project.createdAt)}
+                </span>
               </a>
             </li>
           ))}

@@ -4,11 +4,15 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { hashPassword } from '../../apps/api/src/auth/password';
 import { hashSessionToken } from '../../apps/api/src/auth/session';
 import { createApp } from '../../apps/api/src/app';
-import { createProjectAndStory, startTestStack, type TestStack } from '../helpers/stack';
+import { adminEmail, createProjectAndStory, startTestStack, type TestStack } from '../helpers/stack';
 
 let stack: TestStack;
-beforeAll(async () => { stack = await startTestStack(); }, 60_000);
-afterAll(async () => { await stack?.close(); });
+beforeAll(async () => {
+  stack = await startTestStack();
+}, 60_000);
+afterAll(async () => {
+  await stack?.close();
+});
 
 async function createRun(cookie: string, storyId: string, key: string): Promise<string> {
   const response = await stack.app.inject({
@@ -35,7 +39,11 @@ describe('OWASP-focused authentication and authorization security', () => {
       { method: 'POST', url: '/api/projects', payload: { name: 'No session' } },
       { method: 'GET', url: `/api/projects/${projectId}/stories` },
       { method: 'GET', url: `/api/projects/${projectId}/stories/${storyId}` },
-      { method: 'POST', url: `/api/projects/${projectId}/stories`, payload: { title: 'No session', description: 'No session.', acceptanceCriteria: 'No session.' } },
+      {
+        method: 'POST',
+        url: `/api/projects/${projectId}/stories`,
+        payload: { title: 'No session', description: 'No session.', acceptanceCriteria: 'No session.' },
+      },
       { method: 'GET', url: `/api/projects/${projectId}/runs` },
       { method: 'POST', url: `/api/stories/${storyId}/runs` },
       { method: 'GET', url: `/api/runs/${runId}` },
@@ -101,7 +109,11 @@ describe('OWASP-focused authentication and authorization security', () => {
     const loggedApp = await createApp({
       config: stack.config,
       logger: true,
-      logStream: { write: (message) => { logs.push(message); } },
+      logStream: {
+        write: (message) => {
+          logs.push(message);
+        },
+      },
     });
     try {
       const login = await loggedApp.inject({
@@ -135,7 +147,10 @@ describe('OWASP-focused authentication and authorization security', () => {
     const attackerProject = await createProjectAndStory(stack, attackerCookie);
     const attackerRun = await createRun(attackerCookie, attackerProject.storyId, 'security-attacker-run-001');
 
-    expect((await stack.app.inject({ method: 'GET', url: `/api/projects/${attackerProject.projectId}/stories`, cookies: { orbit_session: attackerCookie } })).statusCode).toBe(200);
+    expect(
+      (await stack.app.inject({ method: 'GET', url: `/api/projects/${attackerProject.projectId}/stories`, cookies: { orbit_session: attackerCookie } }))
+        .statusCode,
+    ).toBe(200);
     expect((await stack.app.inject({ method: 'GET', url: `/api/runs/${attackerRun}`, cookies: { orbit_session: attackerCookie } })).statusCode).toBe(200);
 
     const commitSha = 'b'.repeat(40);
@@ -144,7 +159,11 @@ describe('OWASP-focused authentication and authorization security', () => {
       { method: 'GET', url: `/api/projects/${victim.projectId}/config` },
       { method: 'GET', url: `/api/projects/${victim.projectId}/stories` },
       { method: 'GET', url: `/api/projects/${victim.projectId}/stories/${victim.storyId}` },
-      { method: 'POST', url: `/api/projects/${victim.projectId}/stories`, payload: { title: 'Injected', description: 'Must be denied.', acceptanceCriteria: 'Denied.' } },
+      {
+        method: 'POST',
+        url: `/api/projects/${victim.projectId}/stories`,
+        payload: { title: 'Injected', description: 'Must be denied.', acceptanceCriteria: 'Denied.' },
+      },
       { method: 'GET', url: `/api/projects/${victim.projectId}/runs` },
       { method: 'POST', url: `/api/stories/${victim.storyId}/runs` },
       { method: 'GET', url: `/api/runs/${victimRun}` },
@@ -172,11 +191,43 @@ describe('OWASP-focused authentication and authorization security', () => {
     expect(missingResponse.json()).toEqual({ error: { code: 'NOT_FOUND', message: 'Resource not found.' } });
 
     // A project path must not resolve a story id from another project the attacker can access.
-    const swapped = await stack.app.inject({ method: 'GET', url: `/api/projects/${attackerProject.projectId}/stories/${victim.storyId}`, cookies: { orbit_session: attackerCookie } });
+    const swapped = await stack.app.inject({
+      method: 'GET',
+      url: `/api/projects/${attackerProject.projectId}/stories/${victim.storyId}`,
+      cookies: { orbit_session: attackerCookie },
+    });
     expect(swapped.statusCode).toBe(404);
     expect(swapped.json()).toEqual({ error: { code: 'NOT_FOUND', message: 'Resource not found.' } });
 
     const victimStories = await stack.app.inject({ method: 'GET', url: `/api/projects/${victim.projectId}/stories`, cookies: { orbit_session: ownerCookie } });
     expect(victimStories.json().stories).toHaveLength(1);
+  });
+
+  it('rejects cross-site mutations and rate-limits repeated login attempts', async () => {
+    // A direct session avoids consuming the login limiter this test then exercises.
+    const cookie = await stack.sessionFor(adminEmail);
+    const crossSite = await stack.app.inject({
+      method: 'POST',
+      url: '/api/projects',
+      cookies: { orbit_session: cookie },
+      headers: { origin: 'http://evil.example', 'sec-fetch-site': 'cross-site' },
+      payload: { name: 'Cross-site project' },
+    });
+    expect(crossSite.statusCode).toBe(403);
+    expect(crossSite.json().error.code).toBe('CROSS_SITE_REQUEST');
+
+    // The limiter is shared per client address for this app instance, so assert
+    // that repeated bad logins are eventually throttled instead of a fixed count.
+    let throttled = 0;
+    for (let attempt = 0; attempt < 10 && throttled === 0; attempt += 1) {
+      const response = await stack.app.inject({
+        method: 'POST',
+        url: '/api/auth/login',
+        payload: { email: adminEmail, password: 'wrong-password-for-rate-limit' },
+      });
+      if (response.statusCode === 429) throttled = attempt + 1;
+      else expect(response.statusCode).toBe(401);
+    }
+    expect(throttled).toBeGreaterThan(0);
   });
 });

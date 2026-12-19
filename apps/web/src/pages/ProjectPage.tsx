@@ -74,15 +74,21 @@ export function ProjectPage({ projectId }: { projectId: string }) {
   return (
     <section aria-labelledby="project-title">
       <header className="page-head">
-        <a className="back-link" href="#/projects">All projects</a>
+        <a className="back-link" href="#/projects">
+          All projects
+        </a>
         <h1 id="project-title">{project?.name ?? 'Project'}</h1>
         <p className="muted">A story becomes a run. The worker isolates the change, runs the gates and leaves the evidence for you.</p>
       </header>
 
       {error && (
         <div>
-          <p className="form-error" role="alert">{error}</p>
-          <button className="secondary" onClick={() => void load()}>Try again</button>
+          <p className="form-error" role="alert">
+            {error}
+          </p>
+          <button className="secondary" onClick={() => void load()}>
+            Try again
+          </button>
         </div>
       )}
       <p className="sr-only" role="status" aria-live="polite">
@@ -93,7 +99,9 @@ export function ProjectPage({ projectId }: { projectId: string }) {
         <section className="panel" aria-labelledby="stories-title">
           <h2 id="stories-title">Stories</h2>
           {stories === null ? (
-            <p className="muted" role="status">Loading stories…</p>
+            <p className="muted" role="status">
+              Loading stories…
+            </p>
           ) : stories.length === 0 ? (
             <p className="muted">No stories yet. Write the first one below.</p>
           ) : (
@@ -165,7 +173,9 @@ export function ProjectPage({ projectId }: { projectId: string }) {
       <section className="panel" aria-labelledby="runs-title">
         <h2 id="runs-title">Runs</h2>
         {runs === null ? (
-          <p className="muted" role="status">Loading runs…</p>
+          <p className="muted" role="status">
+            Loading runs…
+          </p>
         ) : runs.length === 0 ? (
           <p className="muted">No runs yet. Dispatch a story to start one.</p>
         ) : (
@@ -176,7 +186,9 @@ export function ProjectPage({ projectId }: { projectId: string }) {
                   <StatusBadge status={run.status} />
                   <span className="mono">{shortSha(run.commitSha)}</span>
                   <span className="muted">{run.branchName}</span>
-                  <span className="muted">attempt {run.attempt} of {run.maxAttempts}</span>
+                  <span className="muted">
+                    attempt {run.attempt} of {run.maxAttempts}
+                  </span>
                   {run.error && <span className="badge badge-danger">retry or failure recorded</span>}
                   <span className="muted">{formatDate(run.createdAt)}</span>
                 </a>

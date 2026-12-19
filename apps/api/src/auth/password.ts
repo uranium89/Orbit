@@ -5,7 +5,7 @@ const scrypt = promisify(scryptCallback);
 
 export async function hashPassword(password: string): Promise<string> {
   const salt = randomBytes(16);
-  const derived = await scrypt(password, salt, 64) as Buffer;
+  const derived = (await scrypt(password, salt, 64)) as Buffer;
   return `scrypt$16384$8$1$${salt.toString('base64url')}$${derived.toString('base64url')}`;
 }
 

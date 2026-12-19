@@ -4,14 +4,16 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { adminEmail, createProjectAndStory, startTestStack, type TestStack } from '../helpers/stack';
 
 let stack: TestStack;
-beforeAll(async () => { stack = await startTestStack(); }, 60_000);
-afterAll(async () => { await stack?.close(); });
+beforeAll(async () => {
+  stack = await startTestStack();
+}, 60_000);
+afterAll(async () => {
+  await stack?.close();
+});
 
 // Each test owns the queue: park anything a previous test left non-terminal.
 beforeEach(async () => {
-  await stack.app.store.pool.query(
-    "UPDATE runs SET status = 'FAILED', lease_owner = NULL, lease_until = NULL WHERE status NOT IN ('FAILED','MERGED')",
-  );
+  await stack.app.store.pool.query("UPDATE runs SET status = 'FAILED', lease_owner = NULL, lease_until = NULL WHERE status NOT IN ('FAILED','MERGED')");
 });
 
 async function newStory(): Promise<{ projectId: string; storyId: string }> {
@@ -118,7 +120,10 @@ describe('retry ceiling and worker loss', () => {
     expect((await stack.app.store.getRun(run.id))!).toMatchObject({ status: 'FAILED', attempt: 2, error: 'LEASE_EXPIRED: retry ceiling reached' });
     expect(await stack.app.store.claimRun('worker-c', 60)).toBeNull();
     const transitions = await stack.app.store.listTransitions(run.id);
-    expect(transitions.filter((transition) => transition.actorType === 'system').map((transition) => transition.cause)).toEqual(['lease.expired', 'attempts.exhausted']);
+    expect(transitions.filter((transition) => transition.actorType === 'system').map((transition) => transition.cause)).toEqual([
+      'lease.expired',
+      'attempts.exhausted',
+    ]);
   });
 });
 
@@ -131,9 +136,14 @@ describe('run lifecycle and fail-closed merge policy', () => {
     await stack.app.store.claimRun('worker-a', 60);
     await stack.app.store.setTesting(run.id, 'worker-a');
     await stack.app.store.completeRun({
-      runId: run.id, workerId: 'worker-a', commitSha,
+      runId: run.id,
+      workerId: 'worker-a',
+      commitSha,
       gates: [{ id: 'tests', status: 'passed', output: 'ok' }],
-      reviewStatus: 'approved', reviewSummary: 'Independent review approved.', diff: 'diff', diffStat: '1 file changed',
+      reviewStatus: 'approved',
+      reviewSummary: 'Independent review approved.',
+      diff: 'diff',
+      diffStat: '1 file changed',
       baseCommitSha: 'e'.repeat(40),
     });
     expect((await stack.app.store.getRun(run.id))!.status).toBe('AWAITING_APPROVAL');
@@ -161,9 +171,11 @@ describe('run lifecycle and fail-closed merge policy', () => {
 describe('transition history API', () => {
   it('returns the audited history to members and hides it from everyone else', async () => {
     const cookie = await stack.sessionFor(adminEmail);
-    const { projectId, storyId } = await createProjectAndStory(stack, cookie);
+    const { storyId } = await createProjectAndStory(stack, cookie);
     const response = await stack.app.inject({
-      method: 'POST', url: `/api/stories/${storyId}/runs`, cookies: { orbit_session: cookie },
+      method: 'POST',
+      url: `/api/stories/${storyId}/runs`,
+      cookies: { orbit_session: cookie },
       headers: { 'idempotency-key': `history-${randomUUID()}` },
     });
     expect(response.statusCode).toBe(201);

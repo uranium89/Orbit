@@ -4,12 +4,8 @@ import { expect, test, type Page } from '@playwright/test';
 import { createProject, createStory, dispatchStory, login, uniqueName, waitForApproval } from './flow';
 
 async function expectAccessible(page: Page, label: string): Promise<void> {
-  const results = await new AxeBuilder({ page })
-    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
-    .analyze();
-  const summary = results.violations
-    .map((violation) => `${violation.id} (${violation.impact ?? 'unknown'}): ${violation.help}`)
-    .join('\n');
+  const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+  const summary = results.violations.map((violation) => `${violation.id} (${violation.impact ?? 'unknown'}): ${violation.help}`).join('\n');
   expect(results.violations, `${label} accessibility violations:\n${summary}`).toEqual([]);
 }
 

@@ -127,7 +127,23 @@ export const openApiDocument = {
       RunDto: {
         type: 'object',
         additionalProperties: false,
-        required: ['id', 'projectId', 'storyId', 'status', 'attempt', 'maxAttempts', 'branchName', 'commitSha', 'baseCommitSha', 'mergedCommitSha', 'reviewStatus', 'humanApproval', 'error', 'createdAt', 'updatedAt'],
+        required: [
+          'id',
+          'projectId',
+          'storyId',
+          'status',
+          'attempt',
+          'maxAttempts',
+          'branchName',
+          'commitSha',
+          'baseCommitSha',
+          'mergedCommitSha',
+          'reviewStatus',
+          'humanApproval',
+          'error',
+          'createdAt',
+          'updatedAt',
+        ],
         properties: {
           id: { type: 'string', format: 'uuid' },
           projectId: { type: 'string', format: 'uuid' },
@@ -207,32 +223,183 @@ export const openApiDocument = {
     },
   },
   paths: {
-    '/auth/login': { post: { requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/Login' } } } }, responses: { '200': { description: 'Logged in' }, '400': errorResponse, '401': errorResponse } } },
+    '/auth/login': {
+      post: {
+        requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/Login' } } } },
+        responses: { '200': { description: 'Logged in' }, '400': errorResponse, '401': errorResponse },
+      },
+    },
     '/auth/logout': { post: { security: [{ session: [] }], responses: { '204': { description: 'Logged out' }, '401': errorResponse } } },
     '/auth/me': { get: { security: [{ session: [] }], responses: { '200': { description: 'Current user' }, '401': errorResponse } } },
     '/projects': {
-      get: { security: [{ session: [] }], responses: { '200': { description: 'Projects visible through membership', content: { 'application/json': { schema: { $ref: '#/components/schemas/ProjectList' } } } }, '401': errorResponse } },
-      post: { security: [{ session: [] }], requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/Project' } } } }, responses: { '201': { description: 'Project created', content: { 'application/json': { schema: { $ref: '#/components/schemas/ProjectResponse' } } } }, '400': errorResponse, '401': errorResponse } },
+      get: {
+        security: [{ session: [] }],
+        responses: {
+          '200': {
+            description: 'Projects visible through membership',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/ProjectList' } } },
+          },
+          '401': errorResponse,
+        },
+      },
+      post: {
+        security: [{ session: [] }],
+        requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/Project' } } } },
+        responses: {
+          '201': { description: 'Project created', content: { 'application/json': { schema: { $ref: '#/components/schemas/ProjectResponse' } } } },
+          '400': errorResponse,
+          '401': errorResponse,
+        },
+      },
     },
     '/projects/{projectId}': {
-      get: { security: [{ session: [] }], parameters: [projectIdParameter], responses: { '200': { description: 'Project visible through membership', content: { 'application/json': { schema: { $ref: '#/components/schemas/ProjectResponse' } } } }, '400': errorResponse, '401': errorResponse, '404': errorResponse } },
+      get: {
+        security: [{ session: [] }],
+        parameters: [projectIdParameter],
+        responses: {
+          '200': {
+            description: 'Project visible through membership',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/ProjectResponse' } } },
+          },
+          '400': errorResponse,
+          '401': errorResponse,
+          '404': errorResponse,
+        },
+      },
     },
     '/projects/{projectId}/config': {
-      get: { security: [{ session: [] }], parameters: [projectIdParameter], responses: { '200': { description: 'Validated .orbit.yml from the project default branch', content: { 'application/json': { schema: { $ref: '#/components/schemas/OrbitConfigResponse' } } } }, '400': errorResponse, '401': errorResponse, '404': errorResponse } },
+      get: {
+        security: [{ session: [] }],
+        parameters: [projectIdParameter],
+        responses: {
+          '200': {
+            description: 'Validated .orbit.yml from the project default branch',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/OrbitConfigResponse' } } },
+          },
+          '400': errorResponse,
+          '401': errorResponse,
+          '404': errorResponse,
+        },
+      },
     },
     '/projects/{projectId}/stories': {
-      get: { security: [{ session: [] }], parameters: [projectIdParameter], responses: { '200': { description: 'Project stories', content: { 'application/json': { schema: { $ref: '#/components/schemas/StoryList' } } } }, '400': errorResponse, '401': errorResponse, '404': errorResponse } },
-      post: { security: [{ session: [] }], parameters: [projectIdParameter], requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/Story' } } } }, responses: { '201': { description: 'Story created', content: { 'application/json': { schema: { $ref: '#/components/schemas/StoryResponse' } } } }, '400': errorResponse, '401': errorResponse, '404': errorResponse } },
+      get: {
+        security: [{ session: [] }],
+        parameters: [projectIdParameter],
+        responses: {
+          '200': { description: 'Project stories', content: { 'application/json': { schema: { $ref: '#/components/schemas/StoryList' } } } },
+          '400': errorResponse,
+          '401': errorResponse,
+          '404': errorResponse,
+        },
+      },
+      post: {
+        security: [{ session: [] }],
+        parameters: [projectIdParameter],
+        requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/Story' } } } },
+        responses: {
+          '201': { description: 'Story created', content: { 'application/json': { schema: { $ref: '#/components/schemas/StoryResponse' } } } },
+          '400': errorResponse,
+          '401': errorResponse,
+          '404': errorResponse,
+        },
+      },
     },
     '/projects/{projectId}/stories/{storyId}': {
-      get: { security: [{ session: [] }], parameters: [projectIdParameter, storyIdParameter], responses: { '200': { description: 'Refined story scoped to its project', content: { 'application/json': { schema: { $ref: '#/components/schemas/StoryResponse' } } } }, '400': errorResponse, '401': errorResponse, '404': errorResponse } },
+      get: {
+        security: [{ session: [] }],
+        parameters: [projectIdParameter, storyIdParameter],
+        responses: {
+          '200': {
+            description: 'Refined story scoped to its project',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/StoryResponse' } } },
+          },
+          '400': errorResponse,
+          '401': errorResponse,
+          '404': errorResponse,
+        },
+      },
     },
-    '/stories/{storyId}/runs': { post: { security: [{ session: [] }], parameters: [storyIdParameter, { name: 'Idempotency-Key', in: 'header', required: true, schema: { type: 'string', minLength: 8, maxLength: 128 } }], responses: { '201': { description: 'Run queued' }, '200': { description: 'Existing run returned' }, '400': errorResponse, '401': errorResponse, '404': errorResponse, '409': errorResponse } } },
-    '/runs/{runId}': { get: { security: [{ session: [] }], parameters: [runIdParameter], responses: { '200': { description: 'Run state', content: { 'application/json': { schema: { $ref: '#/components/schemas/RunResponse' } } } }, '401': errorResponse, '404': errorResponse } } },
-    '/runs/{runId}/events': { get: { security: [{ session: [] }], parameters: [runIdParameter], responses: { '200': { description: 'JSON events or authenticated SSE replay' }, '401': errorResponse, '404': errorResponse } } },
-    '/runs/{runId}/transitions': { get: { security: [{ session: [] }], parameters: [runIdParameter], responses: { '200': { description: 'Audited run status transitions with actor and cause' }, '401': errorResponse, '404': errorResponse } } },
-    '/runs/{runId}/evidence': { get: { security: [{ session: [] }], parameters: [runIdParameter], responses: { '200': { description: 'Gates, review and exact diff', content: { 'application/json': { schema: { $ref: '#/components/schemas/EvidenceResponse' } } } }, '401': errorResponse, '404': errorResponse } } },
-    '/runs/{runId}/approval': { post: { security: [{ session: [] }], parameters: [runIdParameter], requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/Commit' } } } }, responses: { '200': { description: 'Human approval recorded' }, '400': errorResponse, '401': errorResponse, '404': errorResponse, '409': errorResponse } } },
-    '/runs/{runId}/merge': { post: { security: [{ session: [] }], parameters: [runIdParameter], requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/Commit' } } } }, responses: { '200': { description: 'Approved commit merged and pushed' }, '400': errorResponse, '401': errorResponse, '404': errorResponse, '409': errorResponse } } },
+    '/stories/{storyId}/runs': {
+      post: {
+        security: [{ session: [] }],
+        parameters: [storyIdParameter, { name: 'Idempotency-Key', in: 'header', required: true, schema: { type: 'string', minLength: 8, maxLength: 128 } }],
+        responses: {
+          '201': { description: 'Run queued' },
+          '200': { description: 'Existing run returned' },
+          '400': errorResponse,
+          '401': errorResponse,
+          '404': errorResponse,
+          '409': errorResponse,
+        },
+      },
+    },
+    '/runs/{runId}': {
+      get: {
+        security: [{ session: [] }],
+        parameters: [runIdParameter],
+        responses: {
+          '200': { description: 'Run state', content: { 'application/json': { schema: { $ref: '#/components/schemas/RunResponse' } } } },
+          '401': errorResponse,
+          '404': errorResponse,
+        },
+      },
+    },
+    '/runs/{runId}/events': {
+      get: {
+        security: [{ session: [] }],
+        parameters: [runIdParameter],
+        responses: { '200': { description: 'JSON events or authenticated SSE replay' }, '401': errorResponse, '404': errorResponse },
+      },
+    },
+    '/runs/{runId}/transitions': {
+      get: {
+        security: [{ session: [] }],
+        parameters: [runIdParameter],
+        responses: { '200': { description: 'Audited run status transitions with actor and cause' }, '401': errorResponse, '404': errorResponse },
+      },
+    },
+    '/runs/{runId}/evidence': {
+      get: {
+        security: [{ session: [] }],
+        parameters: [runIdParameter],
+        responses: {
+          '200': {
+            description: 'Gates, review and exact diff',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/EvidenceResponse' } } },
+          },
+          '401': errorResponse,
+          '404': errorResponse,
+        },
+      },
+    },
+    '/runs/{runId}/approval': {
+      post: {
+        security: [{ session: [] }],
+        parameters: [runIdParameter],
+        requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/Commit' } } } },
+        responses: {
+          '200': { description: 'Human approval recorded' },
+          '400': errorResponse,
+          '401': errorResponse,
+          '404': errorResponse,
+          '409': errorResponse,
+        },
+      },
+    },
+    '/runs/{runId}/merge': {
+      post: {
+        security: [{ session: [] }],
+        parameters: [runIdParameter],
+        requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/Commit' } } } },
+        responses: {
+          '200': { description: 'Approved commit merged and pushed' },
+          '400': errorResponse,
+          '401': errorResponse,
+          '404': errorResponse,
+          '409': errorResponse,
+        },
+      },
+    },
   },
 } as const;

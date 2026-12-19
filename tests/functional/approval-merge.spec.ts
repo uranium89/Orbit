@@ -7,15 +7,23 @@ import { branchHead, git } from '../../packages/database/src/git';
 import { adminEmail, createProjectAndStory, startTestStack, type TestStack } from '../helpers/stack';
 
 let stack: TestStack;
-beforeAll(async () => { stack = await startTestStack(); }, 60_000);
-afterAll(async () => { await stack?.close(); });
+beforeAll(async () => {
+  stack = await startTestStack();
+}, 60_000);
+afterAll(async () => {
+  await stack?.close();
+});
 
 /** Drives a real run through the fake agent and gates until it awaits a human. */
 async function readyRun() {
   const cookie = await stack.sessionFor(adminEmail);
   const { projectId, storyId } = await createProjectAndStory(stack, cookie);
   const { run } = await stack.app.store.createRun({
-    id: randomUUID(), projectId, storyId, idempotencyKey: randomUUID(), actor: { type: 'user', id: 'functional-tester' },
+    id: randomUUID(),
+    projectId,
+    storyId,
+    idempotencyKey: randomUUID(),
+    actor: { type: 'user', id: 'functional-tester' },
   });
   expect(await runWorkerOnce(stack.app.store, new FakeAgentAdapter(), `worker-${run.id.slice(0, 8)}`, 30_000, 60)).toBe(true);
   const stored = (await stack.app.store.getRun(run.id))!;
@@ -32,7 +40,12 @@ describe('human-approved merge and push', () => {
     const { cookie, run, project, user } = await readyRun();
     const commitSha = run.commitSha!;
 
-    const approval = await stack.app.inject({ method: 'POST', url: `/api/runs/${run.id}/approval`, cookies: { orbit_session: cookie }, payload: { commitSha } });
+    const approval = await stack.app.inject({
+      method: 'POST',
+      url: `/api/runs/${run.id}/approval`,
+      cookies: { orbit_session: cookie },
+      payload: { commitSha },
+    });
     expect(approval.statusCode).toBe(200);
     expect(approval.json().run.humanApproval).toMatchObject({ userId: user.id });
 
@@ -57,7 +70,12 @@ describe('human-approved merge and push', () => {
 
   it('denies a merge before any human approval and audits the denial', async () => {
     const { cookie, run } = await readyRun();
-    const merge = await stack.app.inject({ method: 'POST', url: `/api/runs/${run.id}/merge`, cookies: { orbit_session: cookie }, payload: { commitSha: run.commitSha } });
+    const merge = await stack.app.inject({
+      method: 'POST',
+      url: `/api/runs/${run.id}/merge`,
+      cookies: { orbit_session: cookie },
+      payload: { commitSha: run.commitSha },
+    });
     expect(merge.statusCode).toBe(409);
     expect(merge.json().error.code).toBe('RUN_NOT_MERGEABLE');
 
@@ -69,7 +87,12 @@ describe('human-approved merge and push', () => {
   it('denies an approval that names a different commit and audits the denial', async () => {
     const { cookie, run } = await readyRun();
     const forged = 'f'.repeat(40);
-    const approval = await stack.app.inject({ method: 'POST', url: `/api/runs/${run.id}/approval`, cookies: { orbit_session: cookie }, payload: { commitSha: forged } });
+    const approval = await stack.app.inject({
+      method: 'POST',
+      url: `/api/runs/${run.id}/approval`,
+      cookies: { orbit_session: cookie },
+      payload: { commitSha: forged },
+    });
     expect(approval.statusCode).toBe(409);
     expect(approval.json().error.code).toBe('STALE_APPROVAL');
     const denial = (await stack.app.store.listEvents(run.id)).find((event) => event.type === 'approval.denied');

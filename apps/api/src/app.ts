@@ -2,7 +2,17 @@ import cookie from '@fastify/cookie';
 import rateLimit from '@fastify/rate-limit';
 import { randomUUID } from 'node:crypto';
 import Fastify, { type FastifyInstance } from 'fastify';
-import { approvalRequestSchema, idempotencyKeySchema, loginRequestSchema, mergeRequestSchema, openApiDocument, OrbitConfigError, projectRequestSchema, storyRequestSchema, type RunEventDto } from '@orbit/contracts';
+import {
+  approvalRequestSchema,
+  idempotencyKeySchema,
+  loginRequestSchema,
+  mergeRequestSchema,
+  openApiDocument,
+  OrbitConfigError,
+  projectRequestSchema,
+  storyRequestSchema,
+  type RunEventDto,
+} from '@orbit/contracts';
 import { branchHead, createManagedRepository, OrbitStore, removeManagedRepository } from '@orbit/database';
 import { ZodError, z } from 'zod';
 
@@ -66,7 +76,13 @@ export async function createApp(options: { config: AppConfig; logger: boolean; l
 
   app.setErrorHandler((error, request, reply) => {
     if (error instanceof ZodError) {
-      return reply.status(400).send({ error: { code: 'VALIDATION_ERROR', message: 'Check the submitted fields.', details: error.issues.map((issue) => ({ path: issue.path, message: issue.message })) } });
+      return reply.status(400).send({
+        error: {
+          code: 'VALIDATION_ERROR',
+          message: 'Check the submitted fields.',
+          details: error.issues.map((issue) => ({ path: issue.path, message: issue.message })),
+        },
+      });
     }
     if (error instanceof OrbitConfigError) {
       return reply.status(400).send({ error: { code: error.code, message: error.message, details: error.issues } });
@@ -79,7 +95,12 @@ export async function createApp(options: { config: AppConfig; logger: boolean; l
     const errorStatus = (error as { statusCode?: unknown }).statusCode;
     const statusCode = typeof errorStatus === 'number' ? errorStatus : 500;
     if (statusCode >= 500) request.log.error({ message: error instanceof Error ? error.message : 'Unknown error' }, 'Request failed');
-    return reply.status(statusCode).send({ error: { code: statusCode >= 500 ? 'INTERNAL_ERROR' : 'BAD_REQUEST', message: statusCode >= 500 ? 'The request could not be completed.' : 'The request is invalid.' } });
+    return reply.status(statusCode).send({
+      error: {
+        code: statusCode >= 500 ? 'INTERNAL_ERROR' : 'BAD_REQUEST',
+        message: statusCode >= 500 ? 'The request could not be completed.' : 'The request is invalid.',
+      },
+    });
   });
 
   app.setNotFoundHandler((_request, reply) => reply.status(404).send({ error: { code: 'NOT_FOUND', message: 'Resource not found.' } }));
@@ -102,7 +123,7 @@ export async function createApp(options: { config: AppConfig; logger: boolean; l
       await hashPassword(input.password);
       return reply.status(401).send({ error: { code: 'INVALID_CREDENTIALS', message: 'Email or password is incorrect.' } });
     }
-    if (!await verifyPassword(input.password, user.passwordHash)) {
+    if (!(await verifyPassword(input.password, user.passwordHash))) {
       return reply.status(401).send({ error: { code: 'INVALID_CREDENTIALS', message: 'Email or password is incorrect.' } });
     }
     const token = createSessionToken();
@@ -183,7 +204,13 @@ export async function createApp(options: { config: AppConfig; logger: boolean; l
   app.post('/api/stories/:storyId/runs', { preHandler: [authenticate, authorizeResource] }, async (request, reply) => {
     const story = request.orbitStory!;
     const idempotencyKey = parse(idempotencyKeySchema, request.headers['idempotency-key']);
-    const result = await store.createRun({ id: randomUUID(), projectId: story.projectId, storyId: story.id, idempotencyKey, actor: { type: 'user', id: request.orbitUser.id } });
+    const result = await store.createRun({
+      id: randomUUID(),
+      projectId: story.projectId,
+      storyId: story.id,
+      idempotencyKey,
+      actor: { type: 'user', id: request.orbitUser.id },
+    });
     if (result.created) await store.appendEvent(result.run.id, 'run.queued', { storyTitle: story.title });
     return reply.status(result.created ? 201 : 200).send({ run: publicRun(result.run), idempotentReplay: !result.created });
   });
@@ -195,7 +222,9 @@ export async function createApp(options: { config: AppConfig; logger: boolean; l
   app.get('/api/runs/:runId/events', { preHandler: [authenticate, authorizeResource] }, async (request, reply) => {
     const run = request.orbitRun!;
     const runId = run.id;
-    const query = z.object({ after: z.coerce.number().int().min(0).default(0), limit: z.coerce.number().int().min(1).max(500).default(500) }).parse(request.query);
+    const query = z
+      .object({ after: z.coerce.number().int().min(0).default(0), limit: z.coerce.number().int().min(1).max(500).default(500) })
+      .parse(request.query);
     if (request.headers.accept?.includes('text/event-stream')) {
       reply.hijack();
       reply.raw.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive', 'x-accel-buffering': 'no' });
@@ -228,7 +257,10 @@ export async function createApp(options: { config: AppConfig; logger: boolean; l
           polling = false;
         }
       }, 500);
-      request.raw.once('close', () => { closed = true; clearInterval(timer); });
+      request.raw.once('close', () => {
+        closed = true;
+        clearInterval(timer);
+      });
       return;
     }
     return { events: await store.listEvents(runId, query.after, query.limit) };
@@ -279,9 +311,8 @@ export async function createApp(options: { config: AppConfig; logger: boolean; l
       return { run: publicRun({ ...run, status: 'MERGED', mergedCommitSha }) };
     } catch (error) {
       const safeCode = error instanceof Error && error.message === 'STALE_APPROVAL' ? 'STALE_APPROVAL' : 'MERGE_FAILED';
-      const safeMessage = safeCode === 'STALE_APPROVAL'
-        ? 'The approved commit or reviewed base changed before merge.'
-        : 'The approved commit could not be merged or pushed.';
+      const safeMessage =
+        safeCode === 'STALE_APPROVAL' ? 'The approved commit or reviewed base changed before merge.' : 'The approved commit could not be merged or pushed.';
       await store.failMerge(runId, `${safeCode}: ${safeMessage}`, { type: 'user', id: request.orbitUser.id });
       await store.appendEvent(runId, 'merge.failed', { reason: safeCode });
       request.log.error({ code: safeCode }, 'Merge failed');

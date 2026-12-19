@@ -11,7 +11,7 @@ must never use production data or real credentials.
 1. Can someone complete login → project/story → dispatch → monitoring → approval
    without asking for undocumented API calls or developer help?
 2. Do retries, failures, reconnects and a pending approval stay understandable?
-3. Is the exact diff and the consequence of approval visible *before* the
+3. Is the exact diff and the consequence of approval visible _before_ the
    decision, and is the merge action clearly separate?
 4. Does the layout remain usable on a phone-sized viewport and with a keyboard?
 
@@ -36,16 +36,16 @@ must never use production data or real credentials.
 
 ## Tasks
 
-| # | Task prompt | Success signal |
-| --- | --- | --- |
-| T1 | "Sign in and tell me what this product is for." | Reaches Projects; can explain the factory in their own words. |
-| T2 | "Create a project for your team and add a story you would dispatch." | Project and story appear without a reload or a developer call. |
-| T3 | "Start the run and follow it until Orbit says it needs you." | Finds Dispatch, watches the timeline, notices the connection state. |
-| T4 | "Something went wrong or the connection dropped. What is Orbit telling you, and what would you do?" | Reads the retry/failure notice; knows the last state is kept and can retry. |
-| T5 | "Before you approve: what exactly will change, and what happens after you approve?" | Opens the diff, states the commit, knows approval does not merge. |
-| T6 | "Approve the run, then decide whether to merge it." | Approves, then consciously acknowledges the merge consequence. |
-| T7 | "Imagine you are a colleague without access to this project. What should you see?" | Expects no privileged controls or data, only an access message. |
-| T8 | Keyboard-only pass of T1–T3. | Skip link, forms, dispatch and approval are reachable; focus is always visible. |
+| #   | Task prompt                                                                                         | Success signal                                                                  |
+| --- | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| T1  | "Sign in and tell me what this product is for."                                                     | Reaches Projects; can explain the factory in their own words.                   |
+| T2  | "Create a project for your team and add a story you would dispatch."                                | Project and story appear without a reload or a developer call.                  |
+| T3  | "Start the run and follow it until Orbit says it needs you."                                        | Finds Dispatch, watches the timeline, notices the connection state.             |
+| T4  | "Something went wrong or the connection dropped. What is Orbit telling you, and what would you do?" | Reads the retry/failure notice; knows the last state is kept and can retry.     |
+| T5  | "Before you approve: what exactly will change, and what happens after you approve?"                 | Opens the diff, states the commit, knows approval does not merge.               |
+| T6  | "Approve the run, then decide whether to merge it."                                                 | Approves, then consciously acknowledges the merge consequence.                  |
+| T7  | "Imagine you are a colleague without access to this project. What should you see?"                  | Expects no privileged controls or data, only an access message.                 |
+| T8  | Keyboard-only pass of T1–T3.                                                                        | Skip link, forms, dispatch and approval are reachable; focus is always visible. |
 
 ## Observation sheet
 

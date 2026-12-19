@@ -40,26 +40,31 @@ export async function login(page: Page): Promise<void> {
   await page.goto('/');
   await page.getByLabel('Email').fill(adminEmail);
   await page.getByLabel('Password').fill(requirePassword());
-  await page.getByRole('button', { name: 'Sign in' }).click();
 
   const projectsHeading = page.getByRole('heading', { name: 'Projects', level: 1 });
-  try {
-    await expect(projectsHeading).toBeVisible({ timeout: 10_000 });
-  } catch {
-    // The API rate-limits logins per address; wait out the window and retry once.
-    const alert = page.getByRole('alert');
-    if (!(await alert.isVisible().catch(() => false)) || !/429|too many/i.test(await alert.innerText())) throw new Error('Login did not reach the projects page.');
-    await page.waitForTimeout(61_000);
+  for (let attempt = 0; attempt < 3; attempt += 1) {
     await page.getByRole('button', { name: 'Sign in' }).click();
-    await expect(projectsHeading).toBeVisible();
+    try {
+      await projectsHeading.waitFor({ state: 'visible', timeout: 10_000 });
+      return;
+    } catch {
+      // The API rate-limits logins per address (5/minute), so a suite that logs
+      // in repeatedly can be throttled. The alert text is generic, so wait out
+      // the documented window unconditionally and try again.
+      await page.waitForTimeout(61_000);
+    }
   }
+  await expect(projectsHeading).toBeVisible();
 }
 
 export async function createProject(page: Page, name: string): Promise<void> {
   await page.goto('/#/projects');
   await page.getByLabel('New project').fill(name);
   await page.getByRole('button', { name: 'Create project' }).click();
-  await page.getByRole('link', { name: new RegExp(name) }).first().click();
+  await page
+    .getByRole('link', { name: new RegExp(name) })
+    .first()
+    .click();
   await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible();
 }
 

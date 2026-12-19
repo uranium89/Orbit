@@ -3,12 +3,7 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import {
-  AGENT_ENV_ALLOWLIST,
-  assertWorkspacePath,
-  buildAgentEnvironment,
-  isolateCommand,
-} from '../../apps/worker/src/isolation';
+import { AGENT_ENV_ALLOWLIST, assertWorkspacePath, buildAgentEnvironment, isolateCommand } from '../../apps/worker/src/isolation';
 
 const temporaryDirectories: string[] = [];
 afterEach(async () => {
@@ -48,7 +43,14 @@ describe('agent environment isolation', () => {
     expect(environment.HOME?.startsWith(directory)).toBe(true);
     expect(environment.TMPDIR?.startsWith(directory)).toBe(true);
     expect(environment.ORBIT_RUN_ID).toBe('run-1');
-    expect(Object.keys(environment).every((key) => AGENT_ENV_ALLOWLIST.includes(key as never) || key.startsWith('XDG_') || ['HOME', 'TMPDIR', 'TMP', 'TEMP', 'NO_COLOR', 'CI', 'ORBIT_RUN_ID'].includes(key))).toBe(true);
+    expect(
+      Object.keys(environment).every(
+        (key) =>
+          AGENT_ENV_ALLOWLIST.includes(key as never) ||
+          key.startsWith('XDG_') ||
+          ['HOME', 'TMPDIR', 'TMP', 'TEMP', 'NO_COLOR', 'CI', 'ORBIT_RUN_ID'].includes(key),
+      ),
+    ).toBe(true);
   });
 
   it('confines the workspace to the allowed root and rejects traversal or symlink escapes', async () => {
@@ -69,16 +71,7 @@ describe('resource boundaries', () => {
     const command = { executable: '/usr/bin/node', args: ['agent.mjs', 'prompt'] };
     const isolated = isolateCommand(command, { timeoutMs: 5_000, prlimitPath: '/usr/bin/prlimit', maxFileBytes: 1_024, maxOpenFiles: 64 });
     expect(isolated.executable).toBe('/usr/bin/prlimit');
-    expect(isolated.args).toEqual([
-      '--cpu=5',
-      '--fsize=1024',
-      '--nofile=64',
-      '--core=0',
-      '--',
-      '/usr/bin/node',
-      'agent.mjs',
-      'prompt',
-    ]);
+    expect(isolated.args).toEqual(['--cpu=5', '--fsize=1024', '--nofile=64', '--core=0', '--', '/usr/bin/node', 'agent.mjs', 'prompt']);
   });
 
   it('returns the original command when prlimit is unavailable', () => {

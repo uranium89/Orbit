@@ -67,14 +67,24 @@ export async function startTestStack(): Promise<TestStack> {
 }
 
 export async function createProjectAndStory(stack: TestStack, cookie: string): Promise<{ projectId: string; storyId: string }> {
-  const projectResponse = await stack.app.inject({ method: 'POST', url: '/api/projects', cookies: { orbit_session: cookie }, payload: { name: 'Integration project' } });
+  const projectResponse = await stack.app.inject({
+    method: 'POST',
+    url: '/api/projects',
+    cookies: { orbit_session: cookie },
+    payload: { name: 'Integration project' },
+  });
   if (projectResponse.statusCode !== 201) throw new Error(projectResponse.body);
   const projectId = projectResponse.json().project.id as string;
-  const storyResponse = await stack.app.inject({ method: 'POST', url: `/api/projects/${projectId}/stories`, cookies: { orbit_session: cookie }, payload: {
-    title: 'Deliver a testable change',
-    description: 'Create a small deterministic implementation with executable evidence.',
-    acceptanceCriteria: 'Tests pass and a human can inspect the exact diff.',
-  } });
+  const storyResponse = await stack.app.inject({
+    method: 'POST',
+    url: `/api/projects/${projectId}/stories`,
+    cookies: { orbit_session: cookie },
+    payload: {
+      title: 'Deliver a testable change',
+      description: 'Create a small deterministic implementation with executable evidence.',
+      acceptanceCriteria: 'Tests pass and a human can inspect the exact diff.',
+    },
+  });
   if (storyResponse.statusCode !== 201) throw new Error(storyResponse.body);
   return { projectId, storyId: storyResponse.json().story.id as string };
 }

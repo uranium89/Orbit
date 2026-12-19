@@ -3,7 +3,22 @@ import { assertTransition, authorizeMerge, mergeReadiness, retryDecision, type Q
 import type { RunStatus, StoryDto } from '@orbit/contracts';
 import { Pool, type PoolClient, type QueryResultRow } from 'pg';
 
-import { claimedRunDto, eventDto, gateDto, projectDto, runDto, runTransitionDto, storyDto, userDto, type ClaimedRun, type EvidenceRecord, type ProjectRecord, type RunRecord, type RunTransitionRecord, type UserRecord } from './records.ts';
+import {
+  claimedRunDto,
+  eventDto,
+  gateDto,
+  projectDto,
+  runDto,
+  runTransitionDto,
+  storyDto,
+  userDto,
+  type ClaimedRun,
+  type EvidenceRecord,
+  type ProjectRecord,
+  type RunRecord,
+  type RunTransitionRecord,
+  type UserRecord,
+} from './records.ts';
 import type { RunEventDto, StoryDto as PublicStoryDto } from '@orbit/contracts';
 
 export class OrbitStore {
@@ -66,10 +81,7 @@ export class OrbitStore {
   }
 
   async createSession(tokenHash: string, userId: string, expiresAt: Date): Promise<void> {
-    await this.pool.query(
-      'INSERT INTO sessions (id, token_hash, user_id, expires_at) VALUES (gen_random_uuid(), $1, $2, $3)',
-      [tokenHash, userId, expiresAt],
-    );
+    await this.pool.query('INSERT INTO sessions (id, token_hash, user_id, expires_at) VALUES (gen_random_uuid(), $1, $2, $3)', [tokenHash, userId, expiresAt]);
   }
 
   async findSessionUser(tokenHash: string): Promise<UserRecord | null> {
@@ -91,14 +103,13 @@ export class OrbitStore {
 
   async createProject(id: string, ownerId: string, name: string, repositoryPath: string): Promise<ProjectRecord> {
     return this.transaction(async (client) => {
-      const result = await client.query(
-        'INSERT INTO projects (id, owner_id, name, repository_path) VALUES ($1, $2, $3, $4) RETURNING *',
-        [id, ownerId, name, repositoryPath],
-      );
-      await client.query(
-        "INSERT INTO project_members (project_id, user_id, role) VALUES ($1, $2, 'owner')",
-        [id, ownerId],
-      );
+      const result = await client.query('INSERT INTO projects (id, owner_id, name, repository_path) VALUES ($1, $2, $3, $4) RETURNING *', [
+        id,
+        ownerId,
+        name,
+        repositoryPath,
+      ]);
+      await client.query("INSERT INTO project_members (project_id, user_id, role) VALUES ($1, $2, 'owner')", [id, ownerId]);
       return projectDto(result.rows[0]!);
     });
   }
@@ -172,7 +183,13 @@ export class OrbitStore {
    * concurrent request is still committing, so duplicate dispatches converge on
    * one run instead of racing into a spurious conflict.
    */
-  async createRun(input: { id: string; projectId: string; storyId: string; idempotencyKey: string; actor?: RunActor }): Promise<{ run: RunRecord; created: boolean }> {
+  async createRun(input: {
+    id: string;
+    projectId: string;
+    storyId: string;
+    idempotencyKey: string;
+    actor?: RunActor;
+  }): Promise<{ run: RunRecord; created: boolean }> {
     const branchName = `run/${input.id}`;
     const actor: RunActor = input.actor ?? { type: 'system', id: 'orbit-api' };
     return this.transaction(async (client) => {
@@ -188,7 +205,15 @@ export class OrbitStore {
       if (run.storyId !== input.storyId) throw new Error('RUN_IDEMPOTENCY_CONFLICT');
       const created = row.created === true;
       if (created) {
-        await this.recordTransition(client, { runId: run.id, from: null, to: 'QUEUED', cause: 'run.dispatched', actor, attempt: run.attempt, detail: { storyId: run.storyId } });
+        await this.recordTransition(client, {
+          runId: run.id,
+          from: null,
+          to: 'QUEUED',
+          cause: 'run.dispatched',
+          actor,
+          attempt: run.attempt,
+          detail: { storyId: run.storyId },
+        });
       }
       return { run, created };
     });
@@ -226,10 +251,11 @@ export class OrbitStore {
   }
 
   async listEvents(runId: string, after = 0, limit = 500): Promise<RunEventDto[]> {
-    const result = await this.pool.query(
-      'SELECT * FROM run_events WHERE run_id = $1 AND sequence > $2 ORDER BY sequence LIMIT $3',
-      [runId, after, Math.min(Math.max(limit, 1), 500)],
-    );
+    const result = await this.pool.query('SELECT * FROM run_events WHERE run_id = $1 AND sequence > $2 ORDER BY sequence LIMIT $3', [
+      runId,
+      after,
+      Math.min(Math.max(limit, 1), 500),
+    ]);
     return result.rows.map(eventDto);
   }
 
@@ -272,8 +298,13 @@ export class OrbitStore {
       );
       const run = claimed.rows[0]!;
       await this.recordTransition(client, {
-        runId: String(run.id), from: 'QUEUED', to: 'RUNNING', cause: 'lease.claimed',
-        actor: { type: 'worker', id: workerId }, attempt: Number(run.attempt), detail: { leaseSeconds },
+        runId: String(run.id),
+        from: 'QUEUED',
+        to: 'RUNNING',
+        cause: 'lease.claimed',
+        actor: { type: 'worker', id: workerId },
+        attempt: Number(run.attempt),
+        detail: { leaseSeconds },
       });
       return claimedRunDto({ ...row, ...run });
     });
@@ -301,8 +332,12 @@ export class OrbitStore {
       );
       if (!updated.rows[0]) throw new Error('RUN_LEASE_LOST');
       await this.recordTransition(client, {
-        runId, from: run.status, to: 'TESTING', cause: 'gates.started',
-        actor: { type: 'worker', id: workerId }, attempt: run.attempt,
+        runId,
+        from: run.status,
+        to: 'TESTING',
+        cause: 'gates.started',
+        actor: { type: 'worker', id: workerId },
+        attempt: run.attempt,
       });
     });
   }
@@ -322,9 +357,12 @@ export class OrbitStore {
       );
       if (!updated.rows[0]) throw new Error('RUN_LEASE_LOST');
       await this.recordTransition(client, {
-        runId, from: run.status, to: next,
+        runId,
+        from: run.status,
+        to: next,
         cause: next === 'QUEUED' ? 'retry.scheduled' : 'attempts.exhausted',
-        actor: { type: 'worker', id: workerId }, attempt: run.attempt,
+        actor: { type: 'worker', id: workerId },
+        attempt: run.attempt,
         detail: { error: error.slice(0, 500) },
       });
       return next;
@@ -357,9 +395,12 @@ export class OrbitStore {
         );
         if (!updated.rows[0]) continue;
         await this.recordTransition(client, {
-          runId: run.id, from: run.status, to: next,
+          runId: run.id,
+          from: run.status,
+          to: next,
           cause: next === 'FAILED' ? 'attempts.exhausted' : 'lease.expired',
-          actor: { type: 'system', id: actorId }, attempt: run.attempt,
+          actor: { type: 'system', id: actorId },
+          attempt: run.attempt,
           detail: { previousLeaseOwner: run.leaseOwner, previousLeaseUntil: run.leaseUntil },
         });
         reaped.push({ runId: run.id, from: run.status, to: next });
@@ -369,10 +410,11 @@ export class OrbitStore {
   }
 
   async listTransitions(runId: string, after = 0, limit = 200): Promise<RunTransitionRecord[]> {
-    const result = await this.pool.query(
-      'SELECT * FROM run_transitions WHERE run_id = $1 AND id > $2 ORDER BY id LIMIT $3',
-      [runId, after, Math.min(Math.max(limit, 1), 500)],
-    );
+    const result = await this.pool.query('SELECT * FROM run_transitions WHERE run_id = $1 AND id > $2 ORDER BY id LIMIT $3', [
+      runId,
+      after,
+      Math.min(Math.max(limit, 1), 500),
+    ]);
     return result.rows.map(runTransitionDto);
   }
 
@@ -403,17 +445,22 @@ export class OrbitStore {
       );
       if (!updated.rows[0]) throw new Error('RUN_LEASE_LOST');
       await this.recordTransition(client, {
-        runId: input.runId, from: run.status, to: next,
+        runId: input.runId,
+        from: run.status,
+        to: next,
         cause: input.reviewStatus === 'approved' ? 'gates.completed' : 'execution.failed',
-        actor: { type: 'worker', id: input.workerId }, attempt: run.attempt,
+        actor: { type: 'worker', id: input.workerId },
+        attempt: run.attempt,
         detail: { commitSha: input.commitSha, reviewStatus: input.reviewStatus, gates: input.gates.map((gate) => ({ id: gate.id, status: gate.status })) },
       });
       await client.query('DELETE FROM quality_gates WHERE run_id = $1', [input.runId]);
       for (const gate of input.gates) {
-        await client.query(
-          'INSERT INTO quality_gates (run_id, id, status, output) VALUES ($1, $2, $3, $4)',
-          [input.runId, gate.id, gate.status, 'output' in gate ? String(gate.output).slice(0, 100_000) : ''],
-        );
+        await client.query('INSERT INTO quality_gates (run_id, id, status, output) VALUES ($1, $2, $3, $4)', [
+          input.runId,
+          gate.id,
+          gate.status,
+          'output' in gate ? String(gate.output).slice(0, 100_000) : '',
+        ]);
       }
       await client.query(
         `INSERT INTO run_evidence (run_id, diff, diff_stat) VALUES ($1, $2, $3)
@@ -472,14 +519,19 @@ export class OrbitStore {
       if (!decision.allowed || run.humanApproval?.userId !== userId) throw new Error(decision.allowed ? 'RUN_NOT_MERGEABLE' : decision.reason);
       if (run.commitSha !== commitSha) throw new Error('STALE_APPROVAL');
       assertTransition(run.status, 'MERGING');
-      const updated = await client.query(
-        "UPDATE runs SET status = 'MERGING', updated_at = now() WHERE id = $1 AND status = $2 RETURNING id",
-        [runId, run.status],
-      );
+      const updated = await client.query("UPDATE runs SET status = 'MERGING', updated_at = now() WHERE id = $1 AND status = $2 RETURNING id", [
+        runId,
+        run.status,
+      ]);
       if (!updated.rows[0]) throw new Error('RUN_NOT_MERGEABLE');
       await this.recordTransition(client, {
-        runId, from: run.status, to: 'MERGING', cause: 'merge.requested',
-        actor: { type: 'user', id: userId }, attempt: run.attempt, detail: { commitSha },
+        runId,
+        from: run.status,
+        to: 'MERGING',
+        cause: 'merge.requested',
+        actor: { type: 'user', id: userId },
+        attempt: run.attempt,
+        detail: { commitSha },
       });
       return { ...run, status: 'MERGING' };
     });
@@ -499,8 +551,13 @@ export class OrbitStore {
       );
       if (!updated.rows[0]) throw new Error('RUN_NOT_MERGING');
       await this.recordTransition(client, {
-        runId, from: 'MERGING', to: 'MERGED', cause: 'merge.completed',
-        actor, attempt: run.attempt, detail: { mergedCommitSha },
+        runId,
+        from: 'MERGING',
+        to: 'MERGED',
+        cause: 'merge.completed',
+        actor,
+        attempt: run.attempt,
+        detail: { mergedCommitSha },
       });
     });
   }
@@ -520,22 +577,30 @@ export class OrbitStore {
       );
       if (!updated.rows[0]) return false;
       await this.recordTransition(client, {
-        runId, from: 'MERGING', to: 'FAILED', cause: 'merge.failed',
-        actor, attempt: run.attempt, detail: { error: error.slice(0, 500) },
+        runId,
+        from: 'MERGING',
+        to: 'FAILED',
+        cause: 'merge.failed',
+        actor,
+        attempt: run.attempt,
+        detail: { error: error.slice(0, 500) },
       });
       return true;
     });
   }
 
-  private async recordTransition(client: PoolClient, input: {
-    runId: string;
-    from: RunStatus | null;
-    to: RunStatus;
-    cause: RunTransitionCause;
-    actor: RunActor;
-    attempt: number;
-    detail?: Record<string, unknown>;
-  }): Promise<void> {
+  private async recordTransition(
+    client: PoolClient,
+    input: {
+      runId: string;
+      from: RunStatus | null;
+      to: RunStatus;
+      cause: RunTransitionCause;
+      actor: RunActor;
+      attempt: number;
+      detail?: Record<string, unknown>;
+    },
+  ): Promise<void> {
     await client.query(
       `INSERT INTO run_transitions (run_id, from_status, to_status, cause, actor_type, actor_id, attempt, detail)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb)`,

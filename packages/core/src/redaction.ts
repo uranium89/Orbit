@@ -40,10 +40,12 @@ export function redact<T>(value: T, secrets: readonly string[] = []): T {
   if (typeof value === 'string') return redactText(value, secrets) as T;
   if (Array.isArray(value)) return value.map((entry) => redact(entry, secrets)) as T;
   if (value !== null && typeof value === 'object') {
-    return Object.fromEntries(Object.entries(value).map(([key, entry]) => [
-      key,
-      sensitiveKey.test(key) && typeof entry === 'string' && entry.length > 0 ? replacement : redact(entry, secrets),
-    ])) as T;
+    return Object.fromEntries(
+      Object.entries(value).map(([key, entry]) => [
+        key,
+        sensitiveKey.test(key) && typeof entry === 'string' && entry.length > 0 ? replacement : redact(entry, secrets),
+      ]),
+    ) as T;
   }
   return value;
 }

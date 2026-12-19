@@ -61,7 +61,10 @@ export interface ExecuteAgentOptions {
  * JSONL stream that reports malformed/oversized/out-of-order records instead
  * of throwing from an I/O callback.
  */
-export async function executeAgent(adapter: AgentAdapter, options: ExecuteAgentOptions): Promise<{ exitCode: number | null; records: AgentRecord[]; errors: string[]; stderr: string }> {
+export async function executeAgent(
+  adapter: AgentAdapter,
+  options: ExecuteAgentOptions,
+): Promise<{ exitCode: number | null; records: AgentRecord[]; errors: string[]; stderr: string }> {
   const workspace = assertWorkspacePath(options.cwd);
   prepareAgentWorkspace(workspace);
   const command = adapter.buildCommand(options.prompt);
@@ -89,7 +92,11 @@ export async function executeAgent(adapter: AgentAdapter, options: ExecuteAgentO
 
   const kill = (): void => {
     if (!child.pid) return;
-    try { process.kill(-child.pid, 'SIGKILL'); } catch { child.kill('SIGKILL'); }
+    try {
+      process.kill(-child.pid, 'SIGKILL');
+    } catch {
+      child.kill('SIGKILL');
+    }
   };
   const timeout = setTimeout(kill, options.timeoutMs);
 
@@ -100,7 +107,9 @@ export async function executeAgent(adapter: AgentAdapter, options: ExecuteAgentO
     records.push(...stream.push(chunk));
     if (stream.limitReached && !stream.terminalSeen) kill();
   });
-  child.stderr?.on('data', (chunk: string) => { stderr = `${stderr}${chunk}`.slice(-65_536); });
+  child.stderr?.on('data', (chunk: string) => {
+    stderr = `${stderr}${chunk}`.slice(-65_536);
+  });
 
   const exitCode = await new Promise<number | null>((resolve, reject) => {
     child.once('error', reject);

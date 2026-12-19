@@ -1,9 +1,6 @@
 import { useEffect, useState } from 'react';
 
-export type Route =
-  | { name: 'projects' }
-  | { name: 'project'; id: string }
-  | { name: 'run'; id: string };
+export type Route = { name: 'projects' } | { name: 'project'; id: string } | { name: 'run'; id: string };
 
 export function parseRoute(hash: string): Route {
   const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean);

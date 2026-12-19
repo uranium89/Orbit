@@ -3,24 +3,29 @@ import { z } from 'zod';
 
 export const ORBIT_CONFIG_MAX_BYTES = 65_536;
 
-const gateSchema = z.object({
-  id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/),
-  command: z.string().trim().min(1).max(500),
-  timeoutMs: z.number().int().min(1_000).max(300_000).default(30_000),
-}).strict();
+const gateSchema = z
+  .object({
+    id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/),
+    command: z.string().trim().min(1).max(500),
+    timeoutMs: z.number().int().min(1_000).max(300_000).default(30_000),
+  })
+  .strict();
 
-const orbitConfigSchema = z.object({
-  version: z.literal(1),
-  gates: z.array(gateSchema).min(1).max(10),
-}).strict().superRefine((config, context) => {
-  const ids = new Set<string>();
-  for (const gate of config.gates) {
-    if (ids.has(gate.id)) {
-      context.addIssue({ code: 'custom', message: `Duplicate gate id: ${gate.id}` });
+const orbitConfigSchema = z
+  .object({
+    version: z.literal(1),
+    gates: z.array(gateSchema).min(1).max(10),
+  })
+  .strict()
+  .superRefine((config, context) => {
+    const ids = new Set<string>();
+    for (const gate of config.gates) {
+      if (ids.has(gate.id)) {
+        context.addIssue({ code: 'custom', message: `Duplicate gate id: ${gate.id}` });
+      }
+      ids.add(gate.id);
     }
-    ids.add(gate.id);
-  }
-});
+  });
 
 export type OrbitConfig = z.infer<typeof orbitConfigSchema>;
 export type OrbitConfigGate = OrbitConfig['gates'][number];
@@ -48,9 +53,7 @@ export class OrbitConfigError extends Error {
   }
 }
 
-export type OrbitConfigResult =
-  | { ok: true; config: OrbitConfig }
-  | { ok: false; error: OrbitConfigError };
+export type OrbitConfigResult = { ok: true; config: OrbitConfig } | { ok: false; error: OrbitConfigError };
 
 function issuePath(path: readonly PropertyKey[]): (string | number)[] {
   return path.map((segment) => (typeof segment === 'number' ? segment : String(segment)));
@@ -71,7 +74,7 @@ export function safeParseOrbitConfig(source: string): OrbitConfigResult {
     return {
       ok: false,
       error: new OrbitConfigError('ORBIT_CONFIG_INVALID', 'The .orbit.yml file is not valid YAML.', [
-        { path: [], message: error instanceof Error ? error.message.split('\n')[0] ?? 'Invalid YAML' : 'Invalid YAML' },
+        { path: [], message: error instanceof Error ? (error.message.split('\n')[0] ?? 'Invalid YAML') : 'Invalid YAML' },
       ]),
     };
   }

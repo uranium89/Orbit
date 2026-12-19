@@ -23,18 +23,14 @@ function chunks(text: string, sizes: readonly number[]): string[] {
 describe('JSONL parser properties', () => {
   it('is invariant to arbitrary chunk boundaries', () => {
     fc.assert(
-      fc.property(
-        fc.array(recordArbitrary, { maxLength: 20 }),
-        fc.array(fc.integer({ min: 1, max: 20 }), { maxLength: 40 }),
-        (records, sizes) => {
-          const text = records.map((record) => `${JSON.stringify(record)}\n`).join('');
-          const parser = new JsonlParser();
-          const parsed = chunks(text, sizes).flatMap((chunk) => parser.push(chunk));
-          parsed.push(...parser.end());
-          expect(parsed.map((record) => JSON.stringify(record))).toEqual(records.map((record) => JSON.stringify(record)));
-          expect(parser.errors).toEqual([]);
-        },
-      ),
+      fc.property(fc.array(recordArbitrary, { maxLength: 20 }), fc.array(fc.integer({ min: 1, max: 20 }), { maxLength: 40 }), (records, sizes) => {
+        const text = records.map((record) => `${JSON.stringify(record)}\n`).join('');
+        const parser = new JsonlParser();
+        const parsed = chunks(text, sizes).flatMap((chunk) => parser.push(chunk));
+        parsed.push(...parser.end());
+        expect(parsed.map((record) => JSON.stringify(record))).toEqual(records.map((record) => JSON.stringify(record)));
+        expect(parser.errors).toEqual([]);
+      }),
       { numRuns: 200 },
     );
   });

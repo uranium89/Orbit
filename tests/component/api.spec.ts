@@ -7,8 +7,12 @@ import { apiErrorSchema, projectResponseSchema, storyResponseSchema } from '../.
 import { commitRepositoryFile, createProjectAndStory, startTestStack, type TestStack } from '../helpers/stack';
 
 let stack: TestStack;
-beforeAll(async () => { stack = await startTestStack(); }, 60_000);
-afterAll(async () => { await stack?.close(); });
+beforeAll(async () => {
+  stack = await startTestStack();
+}, 60_000);
+afterAll(async () => {
+  await stack?.close();
+});
 
 describe('API and PostgreSQL component boundary', () => {
   it('records versioned migrations and applies them idempotently', async () => {
@@ -25,8 +29,14 @@ describe('API and PostgreSQL component boundary', () => {
   });
 
   it('creates an expiring HttpOnly session and rejects invalid credentials', async () => {
-    expect((await stack.app.inject({ method: 'POST', url: '/api/auth/login', payload: { email: 'admin@example.com', password: 'wrong-password' } })).statusCode).toBe(401);
-    const response = await stack.app.inject({ method: 'POST', url: '/api/auth/login', payload: { email: 'admin@example.com', password: 'integration-test-password' } });
+    expect(
+      (await stack.app.inject({ method: 'POST', url: '/api/auth/login', payload: { email: 'admin@example.com', password: 'wrong-password' } })).statusCode,
+    ).toBe(401);
+    const response = await stack.app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: { email: 'admin@example.com', password: 'integration-test-password' },
+    });
     expect(response.statusCode).toBe(200);
     expect(response.cookies[0]).toMatchObject({ httpOnly: true, sameSite: 'Strict', path: '/' });
     expect(response.cookies[0]!.secure).toBeUndefined();
@@ -81,20 +91,37 @@ describe('API and PostgreSQL component boundary', () => {
     expect((await stack.app.inject({ method: 'GET', url: '/api/projects', cookies: { orbit_session: memberCookie } })).json().projects).toEqual(
       expect.arrayContaining([expect.objectContaining({ id: projectId })]),
     );
-    expect((await stack.app.inject({ method: 'GET', url: `/api/projects/${projectId}/stories`, cookies: { orbit_session: memberCookie } })).statusCode).toBe(200);
-    expect((await stack.app.inject({ method: 'POST', url: `/api/projects/${projectId}/stories`, cookies: { orbit_session: memberCookie }, payload: {
-      title: 'Member-created story',
-      description: 'A member with project access can mutate project content.',
-      acceptanceCriteria: 'The story is persisted.',
-    } })).statusCode).toBe(201);
+    expect((await stack.app.inject({ method: 'GET', url: `/api/projects/${projectId}/stories`, cookies: { orbit_session: memberCookie } })).statusCode).toBe(
+      200,
+    );
+    expect(
+      (
+        await stack.app.inject({
+          method: 'POST',
+          url: `/api/projects/${projectId}/stories`,
+          cookies: { orbit_session: memberCookie },
+          payload: {
+            title: 'Member-created story',
+            description: 'A member with project access can mutate project content.',
+            acceptanceCriteria: 'The story is persisted.',
+          },
+        })
+      ).statusCode,
+    ).toBe(201);
     expect((await stack.app.inject({ method: 'GET', url: `/api/projects/${projectId}/runs`, cookies: { orbit_session: memberCookie } })).statusCode).toBe(200);
     expect((await stack.app.inject({ method: 'GET', url: `/api/runs/${runId}`, cookies: { orbit_session: memberCookie } })).statusCode).toBe(200);
     expect((await stack.app.inject({ method: 'GET', url: `/api/runs/${runId}/events`, cookies: { orbit_session: memberCookie } })).statusCode).toBe(200);
     expect((await stack.app.inject({ method: 'GET', url: `/api/runs/${runId}/evidence`, cookies: { orbit_session: memberCookie } })).statusCode).toBe(200);
 
     const commitSha = 'a'.repeat(40);
-    expect((await stack.app.inject({ method: 'POST', url: `/api/runs/${runId}/approval`, cookies: { orbit_session: memberCookie }, payload: { commitSha } })).statusCode).toBe(409);
-    expect((await stack.app.inject({ method: 'POST', url: `/api/runs/${runId}/merge`, cookies: { orbit_session: memberCookie }, payload: { commitSha } })).statusCode).toBe(409);
+    expect(
+      (await stack.app.inject({ method: 'POST', url: `/api/runs/${runId}/approval`, cookies: { orbit_session: memberCookie }, payload: { commitSha } }))
+        .statusCode,
+    ).toBe(409);
+    expect(
+      (await stack.app.inject({ method: 'POST', url: `/api/runs/${runId}/merge`, cookies: { orbit_session: memberCookie }, payload: { commitSha } }))
+        .statusCode,
+    ).toBe(409);
 
     await stack.app.store.ensureUser('outsider@example.com', await hashPassword('outsider-test-password'));
     const outsiderCookie = await stack.sessionFor('outsider@example.com');
@@ -107,11 +134,22 @@ describe('API and PostgreSQL component boundary', () => {
       { method: 'GET', url: `/api/runs/${runId}/evidence` },
     ];
     for (const { method, url } of outsiderRequests) {
-      const response = await stack.app.inject({ method, url, cookies: { orbit_session: outsiderCookie }, headers: { 'idempotency-key': 'component-outsider-001' } });
+      const response = await stack.app.inject({
+        method,
+        url,
+        cookies: { orbit_session: outsiderCookie },
+        headers: { 'idempotency-key': 'component-outsider-001' },
+      });
       expect(response.statusCode, `${method} ${url}`).toBe(404);
     }
-    expect((await stack.app.inject({ method: 'POST', url: `/api/runs/${runId}/approval`, cookies: { orbit_session: outsiderCookie }, payload: { commitSha } })).statusCode).toBe(404);
-    expect((await stack.app.inject({ method: 'POST', url: `/api/runs/${runId}/merge`, cookies: { orbit_session: outsiderCookie }, payload: { commitSha } })).statusCode).toBe(404);
+    expect(
+      (await stack.app.inject({ method: 'POST', url: `/api/runs/${runId}/approval`, cookies: { orbit_session: outsiderCookie }, payload: { commitSha } }))
+        .statusCode,
+    ).toBe(404);
+    expect(
+      (await stack.app.inject({ method: 'POST', url: `/api/runs/${runId}/merge`, cookies: { orbit_session: outsiderCookie }, payload: { commitSha } }))
+        .statusCode,
+    ).toBe(404);
   });
 
   it('creates and retrieves a project and refined story with durable data', async () => {
@@ -145,8 +183,15 @@ describe('API and PostgreSQL component boundary', () => {
     const cookie = await stack.sessionFor('admin@example.com');
     const first = await createProjectAndStory(stack, cookie);
     const second = await createProjectAndStory(stack, cookie);
-    expect((await stack.app.inject({ method: 'GET', url: `/api/projects/${second.projectId}/stories/${second.storyId}`, cookies: { orbit_session: cookie } })).statusCode).toBe(200);
-    const swapped = await stack.app.inject({ method: 'GET', url: `/api/projects/${first.projectId}/stories/${second.storyId}`, cookies: { orbit_session: cookie } });
+    expect(
+      (await stack.app.inject({ method: 'GET', url: `/api/projects/${second.projectId}/stories/${second.storyId}`, cookies: { orbit_session: cookie } }))
+        .statusCode,
+    ).toBe(200);
+    const swapped = await stack.app.inject({
+      method: 'GET',
+      url: `/api/projects/${first.projectId}/stories/${second.storyId}`,
+      cookies: { orbit_session: cookie },
+    });
     expect(swapped.statusCode).toBe(404);
     expect(swapped.json()).toEqual({ error: { code: 'NOT_FOUND', message: 'Resource not found.' } });
   });
@@ -154,16 +199,12 @@ describe('API and PostgreSQL component boundary', () => {
   it('rejects malformed project and story DTOs without partial writes', async () => {
     const cookie = await stack.sessionFor('admin@example.com');
     const { projectId } = await createProjectAndStory(stack, cookie);
-    const countRows = async () => (await stack.app.store.pool.query('SELECT (SELECT count(*)::int FROM projects) AS projects, (SELECT count(*)::int FROM stories) AS stories')).rows[0];
+    const countRows = async () =>
+      (await stack.app.store.pool.query('SELECT (SELECT count(*)::int FROM projects) AS projects, (SELECT count(*)::int FROM stories) AS stories')).rows[0];
     const before = await countRows();
     const repositoriesBefore = (await readdir(stack.repositoryRoot)).sort();
 
-    const malformedProjects: unknown[] = [
-      { name: 'x' },
-      { name: 'Valid name', repositoryPath: '/tmp/escape' },
-      { name: 42 },
-      {},
-    ];
+    const malformedProjects: unknown[] = [{ name: 'x' }, { name: 'Valid name', repositoryPath: '/tmp/escape' }, { name: 42 }, {}];
     for (const payload of malformedProjects) {
       const response = await stack.app.inject({ method: 'POST', url: '/api/projects', cookies: { orbit_session: cookie }, payload: payload as object });
       expect(response.statusCode, JSON.stringify(payload)).toBe(400);
@@ -178,7 +219,12 @@ describe('API and PostgreSQL component boundary', () => {
       { title: 7, description: [], acceptanceCriteria: {} },
     ];
     for (const payload of malformedStories) {
-      const response = await stack.app.inject({ method: 'POST', url: `/api/projects/${projectId}/stories`, cookies: { orbit_session: cookie }, payload: payload as object });
+      const response = await stack.app.inject({
+        method: 'POST',
+        url: `/api/projects/${projectId}/stories`,
+        cookies: { orbit_session: cookie },
+        payload: payload as object,
+      });
       expect(response.statusCode, JSON.stringify(payload)).toBe(400);
       expect(apiErrorSchema.parse(response.json()).error.code).toBe('VALIDATION_ERROR');
     }
@@ -195,7 +241,13 @@ describe('API and PostgreSQL component boundary', () => {
 
     const seeded = await stack.app.inject({ method: 'GET', url: `/api/projects/${projectId}/config`, cookies: { orbit_session: cookie } });
     expect(seeded.statusCode).toBe(200);
-    expect(seeded.json().config).toMatchObject({ version: 1, gates: [{ id: 'tests', timeoutMs: 30_000 }, { id: 'security', timeoutMs: 30_000 }] });
+    expect(seeded.json().config).toMatchObject({
+      version: 1,
+      gates: [
+        { id: 'tests', timeoutMs: 30_000 },
+        { id: 'security', timeoutMs: 30_000 },
+      ],
+    });
 
     await commitRepositoryFile(repositoryPath, '.orbit.yml', 'version: 1\ngates:\n  - id: custom\n    command: node --test\n    timeoutMs: 5000\n');
     const updated = await stack.app.inject({ method: 'GET', url: `/api/projects/${projectId}/config`, cookies: { orbit_session: cookie } });

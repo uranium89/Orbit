@@ -15,7 +15,10 @@ function App() {
   const [user, setUser] = useState<UserDto | null | undefined>(undefined);
 
   useEffect(() => {
-    api.me().then(({ user: current }) => setUser(current)).catch(() => setUser(null));
+    api
+      .me()
+      .then(({ user: current }) => setUser(current))
+      .catch(() => setUser(null));
   }, []);
 
   async function logout(): Promise<void> {
@@ -24,17 +27,30 @@ function App() {
     navigate('/projects');
   }
 
-  if (user === undefined) return <main><p className="muted" role="status">Checking your session…</p></main>;
+  if (user === undefined)
+    return (
+      <main>
+        <p className="muted" role="status">
+          Checking your session…
+        </p>
+      </main>
+    );
   if (user === null) return <LoginPage onLogin={setUser} />;
 
   return (
     <>
-      <a className="skip-link" href="#main-content">Skip to main content</a>
+      <a className="skip-link" href="#main-content">
+        Skip to main content
+      </a>
       <header className="app-bar">
-        <a className="wordmark" href="#/projects">Orbit</a>
+        <a className="wordmark" href="#/projects">
+          Orbit
+        </a>
         <nav aria-label="Account">
           <span className="muted">{user.email}</span>
-          <button className="secondary" onClick={() => void logout()}>Sign out</button>
+          <button className="secondary" onClick={() => void logout()}>
+            Sign out
+          </button>
         </nav>
       </header>
       <main id="main-content" tabIndex={-1}>

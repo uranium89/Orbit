@@ -25,7 +25,9 @@ export function EventTimeline({ events }: { events: RunEventDto[] }) {
               <li key={event.sequence} className="timeline-entry">
                 <div className="timeline-head">
                   <span className="timeline-type">{event.type}</span>
-                  <time className="muted" dateTime={event.createdAt}>{formatDate(event.createdAt)}</time>
+                  <time className="muted" dateTime={event.createdAt}>
+                    {formatDate(event.createdAt)}
+                  </time>
                 </div>
                 {summary && <p className="timeline-summary">{summary}</p>}
                 <details>

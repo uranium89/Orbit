@@ -16,12 +16,15 @@ export interface GateOptions {
 export function runGate(command: string, cwd: string, timeoutMs: number, options: GateOptions = {}): Promise<{ code: number | null; output: string }> {
   const workspace = assertWorkspacePath(cwd);
   prepareAgentWorkspace(workspace);
-  const isolated = isolateCommand({ executable: '/bin/sh', args: ['-c', command] }, {
-    timeoutMs,
-    ...(options.maxFileBytes !== undefined ? { maxFileBytes: options.maxFileBytes } : {}),
-    ...(options.maxOpenFiles !== undefined ? { maxOpenFiles: options.maxOpenFiles } : {}),
-    ...(options.prlimitPath !== undefined ? { prlimitPath: options.prlimitPath } : {}),
-  });
+  const isolated = isolateCommand(
+    { executable: '/bin/sh', args: ['-c', command] },
+    {
+      timeoutMs,
+      ...(options.maxFileBytes !== undefined ? { maxFileBytes: options.maxFileBytes } : {}),
+      ...(options.maxOpenFiles !== undefined ? { maxOpenFiles: options.maxOpenFiles } : {}),
+      ...(options.prlimitPath !== undefined ? { prlimitPath: options.prlimitPath } : {}),
+    },
+  );
   const child = spawn(isolated.executable, isolated.args, {
     cwd: workspace,
     env: buildAgentEnvironment({ workspace }),
@@ -31,12 +34,20 @@ export function runGate(command: string, cwd: string, timeoutMs: number, options
   let output = '';
   child.stdout.setEncoding('utf8');
   child.stderr.setEncoding('utf8');
-  child.stdout.on('data', (chunk: string) => { output = `${output}${chunk}`.slice(-100_000); });
-  child.stderr.on('data', (chunk: string) => { output = `${output}${chunk}`.slice(-100_000); });
+  child.stdout.on('data', (chunk: string) => {
+    output = `${output}${chunk}`.slice(-100_000);
+  });
+  child.stderr.on('data', (chunk: string) => {
+    output = `${output}${chunk}`.slice(-100_000);
+  });
   const timeout = setTimeout(() => {
     output = `${output}\nGate timed out after ${timeoutMs}ms`;
     if (child.pid) {
-      try { process.kill(-child.pid, 'SIGKILL'); } catch { child.kill('SIGKILL'); }
+      try {
+        process.kill(-child.pid, 'SIGKILL');
+      } catch {
+        child.kill('SIGKILL');
+      }
     }
   }, timeoutMs);
   return new Promise<{ code: number | null; output: string }>((resolve, reject) => {

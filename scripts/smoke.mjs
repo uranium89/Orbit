@@ -16,7 +16,10 @@ async function composeServices() {
   const output = stdout.trim();
   if (!output) return [];
   if (output.startsWith('[')) return JSON.parse(output);
-  return output.split('\n').filter(Boolean).map((line) => JSON.parse(line));
+  return output
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
 }
 
 function assertComposeHealthy(services) {

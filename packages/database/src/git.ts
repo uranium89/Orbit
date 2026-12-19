@@ -59,9 +59,17 @@ export async function createManagedRepository(root: string, projectId: string): 
   await git(['config', 'user.name', 'Orbit bootstrap'], seed);
   const { writeFile } = await import('node:fs/promises');
   await writeFile(resolve(seed, 'README.md'), '# Orbit managed repository\n\nAgent changes require human approval.\n', { flag: 'wx' });
-  await writeFile(resolve(seed, '.orbit.yml'), 'version: 1\ngates:\n  - id: tests\n    command: node --test\n  - id: security\n    command: node scripts/security-check.mjs\n', { flag: 'wx' });
+  await writeFile(
+    resolve(seed, '.orbit.yml'),
+    'version: 1\ngates:\n  - id: tests\n    command: node --test\n  - id: security\n    command: node scripts/security-check.mjs\n',
+    { flag: 'wx' },
+  );
   await mkdir(resolve(seed, 'scripts'), { recursive: true });
-  await writeFile(resolve(seed, 'scripts/security-check.mjs'), "import { readFileSync } from 'node:fs';\nconst source = readFileSync(new URL('../agent.js', import.meta.url), 'utf8');\nif (source.includes('child_process')) process.exit(1);\nconsole.log('Generated module has no process execution import');\n", { flag: 'wx' });
+  await writeFile(
+    resolve(seed, 'scripts/security-check.mjs'),
+    "import { readFileSync } from 'node:fs';\nconst source = readFileSync(new URL('../agent.js', import.meta.url), 'utf8');\nif (source.includes('child_process')) process.exit(1);\nconsole.log('Generated module has no process execution import');\n",
+    { flag: 'wx' },
+  );
   await git(['add', '--', 'README.md', '.orbit.yml', 'scripts/security-check.mjs'], seed);
   await git(['commit', '-m', 'Initialize managed repository'], seed);
   await git(['remote', 'add', 'origin', repositoryPath], seed);

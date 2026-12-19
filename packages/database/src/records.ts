@@ -84,10 +84,13 @@ export function runDto(row: Record<string, unknown>): RunRecord {
     reviewStatus: row.review_status as RunRecord['reviewStatus'],
     reviewer: String(row.reviewer),
     reviewSummary: String(row.review_summary),
-    humanApproval: row.approved_by === null ? null : {
-      userId: String(row.approved_by),
-      approvedAt: new Date(String(row.approved_at)).toISOString(),
-    },
+    humanApproval:
+      row.approved_by === null
+        ? null
+        : {
+            userId: String(row.approved_by),
+            approvedAt: new Date(String(row.approved_at)).toISOString(),
+          },
     error: row.error === null ? null : String(row.error),
     createdAt: new Date(String(row.created_at)).toISOString(),
     updatedAt: new Date(String(row.updated_at)).toISOString(),
@@ -121,7 +124,7 @@ export function runTransitionDto(row: Record<string, unknown>): RunTransitionRec
   return {
     id: Number(row.id),
     runId: String(row.run_id),
-    fromStatus: row.from_status === null ? null : row.from_status as RunStatus,
+    fromStatus: row.from_status === null ? null : (row.from_status as RunStatus),
     toStatus: row.to_status as RunStatus,
     cause: String(row.cause),
     actorType: row.actor_type as RunTransitionDto['actorType'],
