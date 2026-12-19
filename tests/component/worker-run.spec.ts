@@ -1,0 +1,72 @@
+import { randomUUID } from 'node:crypto';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { resolve } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { FakeAgentAdapter, type AgentAdapter } from '../../apps/worker/src/agent';
+import { runWorkerOnce } from '../../apps/worker/src/worker';
+import { git } from '../../packages/database/src/git';
+import { adminEmail, createProjectAndStory, startTestStack, type TestStack } from '../helpers/stack';
+
+let stack: TestStack;
+beforeAll(async () => { stack = await startTestStack(); }, 60_000);
+afterAll(async () => { await stack?.close(); });
+
+async function dispatch(projectId: string, storyId: string) {
+  return stack.app.store.createRun({ id: randomUUID(), projectId, storyId, idempotencyKey: randomUUID(), actor: { type: 'user', id: 'worker-tester' } });
+}
+
+describe('isolated worker vertical slice', () => {
+  it('runs the deterministic fake agent end to end and streams ordered, replayable events', async () => {
+    const cookie = await stack.sessionFor(adminEmail);
+    const { projectId, storyId } = await createProjectAndStory(stack, cookie);
+    const { run } = await dispatch(projectId, storyId);
+
+    expect(await runWorkerOnce(stack.app.store, new FakeAgentAdapter(), 'worker-e2e', 30_000, 60)).toBe(true);
+
+    const stored = (await stack.app.store.getRun(run.id))!;
+    expect(stored).toMatchObject({ status: 'AWAITING_APPROVAL', reviewStatus: 'approved', leaseOwner: null });
+    expect(stored.commitSha).toMatch(/^[0-9a-f]{40}$/);
+
+    const events = await stack.app.store.listEvents(run.id);
+    expect(events.map((event) => event.sequence)).toEqual(events.map((_event, index) => index + 1));
+    const types = events.map((event) => event.type);
+    expect(types).toEqual(expect.arrayContaining(['run.started', 'agent.message', 'agent.file', 'agent.done', 'gates.started', 'gate.completed', 'review.completed', 'evidence.ready']));
+    expect(types.indexOf('agent.done')).toBeLessThan(types.indexOf('gates.started'));
+    expect(types.indexOf('gates.started')).toBeLessThan(types.indexOf('review.completed'));
+
+    // Reconnect semantics: replaying after a known sequence returns exactly the unseen tail, in order.
+    const replay = await stack.app.store.listEvents(run.id, events[1]!.sequence);
+    expect(replay.map((event) => event.sequence)).toEqual(events.slice(2).map((event) => event.sequence));
+
+    const evidence = (await stack.app.store.getEvidence(run.id))!;
+    expect(evidence.gates.map((gate) => gate.id).sort()).toEqual(['security', 'tests']);
+    expect(evidence.gates.every((gate) => gate.status === 'passed')).toBe(true);
+
+    const project = (await stack.app.store.getProject(projectId, (await stack.app.store.findUserByEmail(adminEmail))!.id))!;
+    expect(await git(['rev-parse', '--verify', run.branchName], project.repositoryPath)).toMatch(/^[0-9a-f]{40}$/);
+  });
+
+  it('fails the execution path instead of advancing run state when agent output is malformed', async () => {
+    const cookie = await stack.sessionFor(adminEmail);
+    const { projectId, storyId } = await createProjectAndStory(stack, cookie);
+    const { run } = await dispatch(projectId, storyId);
+    const directory = await mkdtemp(resolve(tmpdir(), 'orbit-bad-agent-'));
+    const script = resolve(directory, 'bad-agent.mjs');
+    await writeFile(script, `console.log('not-json');\nconsole.log(JSON.stringify({ type: 'done' }));\nconsole.log(JSON.stringify({ type: 'message', message: 'after terminal' }));\n`);
+    const adapter: AgentAdapter = { buildCommand: () => ({ executable: process.execPath, args: [script] }) };
+    try {
+      expect(await runWorkerOnce(stack.app.store, adapter, 'worker-bad-agent', 10_000, 60)).toBe(true);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+
+    const stored = (await stack.app.store.getRun(run.id))!;
+    expect(stored.status).toBe('QUEUED');
+    expect(stored.error).toContain('invalid JSONL record');
+    const events = await stack.app.store.listEvents(run.id);
+    expect(events.map((event) => event.type)).not.toContain('gates.started');
+    expect(events.map((event) => event.type)).toContain('run.retry');
+  });
+});

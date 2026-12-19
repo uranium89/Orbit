@@ -98,6 +98,14 @@ A run is a persisted record with an explicit state machine (`packages/core/src/r
 
 Dispatch is idempotent per `(project, Idempotency-Key)`: concurrent duplicates block on the unique constraint and then return the winning run instead of creating another execution. Workers lease queued runs with `FOR UPDATE SKIP LOCKED`; the lease is renewed by a heartbeat while the agent and gates execute. A run whose worker disappears is reaped after the lease expires: it returns to `QUEUED` while `attempt < maxAttempts`, otherwise it becomes terminal `FAILED` with `LEASE_EXPIRED`. The retry ceiling is the per-run `max_attempts` column (default `2`, i.e. one retry), shared by the worker failure path and the reaper. Merge stays fail closed: `beginMerge` re-checks membership, passed gates, independent review and the recorded human approval before `AWAITING_APPROVAL -> MERGING`.
 
+## Agent execution and event streaming
+
+The worker leases a run, clones the project into a fresh temporary workspace, and executes the selected adapter there. The deterministic fake agent is the default and reproduces the whole vertical slice without a model call; the `fa` adapter builds the real `fa --mode json|rpc --print --no-session <prompt>` invocation.
+
+Agent and gate processes do not inherit the worker environment. Only `PATH`, locale, timezone and terminal variables are forwarded; `HOME`, `TMPDIR` and XDG directories are created inside the workspace, and database URLs, Docker endpoints, proxies and tokens are absent. The workspace path is checked for traversal and symlink escapes, `prlimit` applies CPU, file-size, open-file and core limits, and the timeout kills the whole process group.
+
+Agent stdout is parsed as untrusted JSONL. Partial lines are buffered, malformed or schema-invalid lines are reported and skipped, oversized lines are discarded and resynchronized at the next newline, and a terminal `done` record closes the stream so late records cannot be mistaken for new work. Stream errors are bounded, record types are sanitized before becoming event names, and payloads are size-bounded and redacted before persistence. `GET /api/runs/{runId}/events` returns ordered events and the SSE variant supports `Last-Event-ID` replay, keepalives, and reconnect after a stream error.
+
 ## Migrations
 
 Versioned SQL files live in `packages/database/migrations/`. `OrbitStore.migrate()` records applied filenames in `schema_migrations`, uses the existing PostgreSQL advisory lock, and applies each new file in a transaction. Startup migration is idempotent.
