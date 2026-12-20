@@ -2,7 +2,7 @@ import { appendFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { parseOrbitConfig, type AgentRecord } from '@orbit/contracts';
-import { redact, redactText, reviewEvidence, type QualityGate } from '@orbit/core';
+import { classifyAgentFailure, providerFailureFromRecords, redact, redactText, reviewEvidence, type QualityGate } from '@orbit/core';
 import { git, OrbitStore, type ClaimedRun } from '@orbit/database';
 
 import type { AgentAdapter } from './agent.ts';
@@ -34,6 +34,11 @@ function secretValues(): string[] {
   for (const [key, value] of Object.entries(process.env)) {
     if (value && /(?:PASSWORD|SECRET|TOKEN|API_KEY)/.test(key)) secrets.push(value);
   }
+  // Credential names are explicit even when a provider uses a name the heuristic misses.
+  for (const name of (process.env.ORBIT_FA_CREDENTIAL_ENV ?? '').split(',').map((entry) => entry.trim())) {
+    const value = name ? process.env[name] : undefined;
+    if (value) secrets.push(value);
+  }
   const databaseUrl = process.env.DATABASE_URL;
   if (databaseUrl) {
     try {
@@ -46,6 +51,14 @@ function secretValues(): string[] {
   return secrets;
 }
 
+export interface AgentLimits {
+  maxRecords?: number;
+  maxRecordBytes?: number;
+  maxLineBytes?: number;
+  maxFileBytes?: number;
+  maxOpenFiles?: number;
+}
+
 async function executeClaim(
   store: OrbitStore,
   adapter: AgentAdapter,
@@ -53,6 +66,7 @@ async function executeClaim(
   workerId: string,
   timeoutMs: number,
   leaseSeconds: number,
+  limits: AgentLimits = {},
 ): Promise<void> {
   const workspace = await mkdtemp(resolve(tmpdir(), 'orbit-run-'));
   const secrets = secretValues();
@@ -71,6 +85,11 @@ async function executeClaim(
       prompt: JSON.stringify({ title: run.storyTitle, refinedStory: run.refinedStory }),
       timeoutMs,
       runId: run.id,
+      ...(limits.maxRecords !== undefined ? { maxRecords: limits.maxRecords } : {}),
+      ...(limits.maxRecordBytes !== undefined ? { maxRecordBytes: limits.maxRecordBytes } : {}),
+      ...(limits.maxLineBytes !== undefined ? { maxLineBytes: limits.maxLineBytes } : {}),
+      ...(limits.maxFileBytes !== undefined ? { maxFileBytes: limits.maxFileBytes } : {}),
+      ...(limits.maxOpenFiles !== undefined ? { maxOpenFiles: limits.maxOpenFiles } : {}),
     });
     for (const record of result.records) {
       await store.appendEvent(run.id, agentEventType(record), boundedAgentPayload(record, secrets));
@@ -83,6 +102,8 @@ async function executeClaim(
       });
       throw new Error(`Agent emitted ${result.errors.length} invalid JSONL record(s)`);
     }
+    const providerFailure = providerFailureFromRecords(result.records);
+    if (providerFailure) throw new Error(`Agent failed: ${providerFailure}`);
     if (result.exitCode !== 0) throw new Error(`Agent exited with code ${result.exitCode ?? 'timeout'}`);
 
     await store.setTesting(run.id, workerId);
@@ -133,7 +154,14 @@ async function executeClaim(
   }
 }
 
-export async function runWorkerOnce(store: OrbitStore, adapter: AgentAdapter, workerId: string, timeoutMs = 120_000, leaseSeconds = 120): Promise<boolean> {
+export async function runWorkerOnce(
+  store: OrbitStore,
+  adapter: AgentAdapter,
+  workerId: string,
+  timeoutMs = 120_000,
+  leaseSeconds = 120,
+  limits: AgentLimits = {},
+): Promise<boolean> {
   const run = await store.claimRun(workerId, leaseSeconds);
   if (!run) return false;
   const secrets = secretValues();
@@ -156,12 +184,18 @@ export async function runWorkerOnce(store: OrbitStore, adapter: AgentAdapter, wo
   );
   heartbeat.unref();
   try {
-    await executeClaim(store, adapter, run, workerId, timeoutMs, leaseSeconds);
+    await executeClaim(store, adapter, run, workerId, timeoutMs, leaseSeconds, limits);
   } catch (error) {
     const message = redactText(error instanceof Error ? error.message : 'Worker failed', secrets);
+    const failure = classifyAgentFailure(message);
     try {
-      const status = await store.retryRun(run.id, workerId, message);
-      await store.appendEvent(run.id, status === 'QUEUED' ? 'run.retry' : 'run.failed', { message, attempt: run.attempt });
+      const status = await store.retryRun(run.id, workerId, message, { retryable: failure.retryable });
+      await store.appendEvent(run.id, status === 'QUEUED' ? 'run.retry' : 'run.failed', {
+        message,
+        attempt: run.attempt,
+        category: failure.category,
+        retryable: failure.retryable,
+      });
     } catch (retryError) {
       // The lease was already lost/reaped; the reaper owns the audit for that path.
       if (!(retryError instanceof Error && retryError.message === 'RUN_LEASE_LOST')) throw retryError;

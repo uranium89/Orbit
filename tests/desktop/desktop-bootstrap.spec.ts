@@ -9,6 +9,7 @@ import {
   createDatabaseUrl,
   DesktopSettingsError,
   ensureDesktopDirectories,
+  forwardAgentEnvironment,
   loadOrCreateSettings,
   resolveDesktopPaths,
   resolveRuntimeLayout,
@@ -153,6 +154,23 @@ describe('desktop settings bootstrap', () => {
       ORBIT_WORKER_HEALTH_PORT: '4101',
     });
     expect(environment.COOKIE_SECURE).toBe('false');
+  });
+
+  it('forwards only real-agent configuration and named provider credentials to the backend child', () => {
+    const forwarded = forwardAgentEnvironment({
+      ORBIT_FA_MODEL: 'fpt/model-id',
+      ORBIT_FA_CREDENTIAL_ENV: 'FPT_API_KEY',
+      FPT_API_KEY: 'placeholder-provider-credential',
+      OPENAI_API_KEY: 'not-listed',
+      DATABASE_URL: 'postgresql://orbit:placeholder@127.0.0.1:55432/orbit',
+      ORBIT_SESSION_SECRET: 'not-forwarded',
+    });
+
+    expect(forwarded).toEqual({
+      ORBIT_FA_MODEL: 'fpt/model-id',
+      ORBIT_FA_CREDENTIAL_ENV: 'FPT_API_KEY',
+      FPT_API_KEY: 'placeholder-provider-credential',
+    });
   });
 });
 

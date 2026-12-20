@@ -5,6 +5,7 @@ import {
   buildBackendEnvironment,
   createDatabaseUrl,
   ensureDesktopDirectories,
+  forwardAgentEnvironment,
   loadOrCreateSettings,
   resolveDesktopPaths,
   resolveRuntimeLayout,
@@ -103,6 +104,7 @@ export class DesktopBackend {
         TMPDIR: this.env.TMPDIR ?? '/tmp',
         ELECTRON_RUN_AS_NODE: '1',
         ...backendEnvironment,
+        ...forwardAgentEnvironment(this.env),
       };
 
       this.update({ phase: 'starting', message: 'Applying database migrations…', services: [] });

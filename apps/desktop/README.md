@@ -114,8 +114,14 @@ does not need backend `node_modules`.
 
 The deterministic fake agent (`ORBIT_AGENT_MODE=fake`, the default) works with
 no external tools. Real agent runs (`ORBIT_AGENT_MODE=fa`) additionally require
-the `fa` CLI on `PATH`; the desktop app does not bundle it. The worker strips
-secrets from the agent environment as described in the root `README.md`.
+the `fa` CLI on `PATH`; the desktop app does not bundle it. Set `ORBIT_FA_MODEL`,
+optional `ORBIT_FA_PROVIDER`, and list the provider credential variable names in
+`ORBIT_FA_CREDENTIAL_ENV` (for example `FPT_API_KEY`). The Electron process
+forwards only those names and the `ORBIT_FA_*`/limit variables to the backend
+child; the renderer and IPC never receive them. Stored `fa auth login`
+credentials are not used because the agent runs with a workspace-local `HOME`.
+See the real-agent section of
+[`docs/release-runbook.md`](../../docs/release-runbook.md#real-fa-agent-separate-and-credentialed).
 
 ## Verification
 

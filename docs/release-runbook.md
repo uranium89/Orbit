@@ -138,14 +138,77 @@ docker compose down -v   # erases the local database and managed repositories
 | `test:ui` cannot find credentials                         | Set `ORBIT_ADMIN_EMAIL`/`ORBIT_ADMIN_PASSWORD` in the environment or in the gitignored `.env`.                     |
 | `verify:release` cannot read the repository               | It reads `/data/repositories/<projectId>.git` through `docker compose exec api git`; the Compose stack must be up. |
 
-## Live model testing (separate and credentialed)
+## Real `fa` agent (separate and credentialed)
 
-This runbook deliberately uses the deterministic fake agent. A live `fa` model test is a different,
-credentialed activity: set `ORBIT_AGENT_MODE=fa` and provide the model provider's credentials to the
-worker environment, then run the same acceptance flow and record the result separately. It is never
-part of CI or the release gate, and no live-model success is claimed here. The real `fa` argument
-construction (`fa --mode json|rpc --print --no-session <prompt>`) is verified without model access by
-`npm run test:contract`.
+The release path uses the deterministic fake agent. Real `fa` runs are a separate, credentialed
+activity: they are never part of CI or the release gate, and this runbook claims no live-model
+success. `fa` is the `pi` coding CLI (verified against 0.4.0).
+
+### Supported credential path
+
+Orbit supports **environment credentials only**, copied into the `fa` child by name. It does not
+mount or read `~/.fa/agent/auth.json`, because the agent runs with a workspace-local `HOME`. Put
+these in the worker environment (for Compose, the gitignored `.env`):
+
+```sh
+# Never commit these values.
+ORBIT_AGENT_MODE=fa
+ORBIT_FA_PROVIDER=fpt                    # optional; also accepts provider/model in ORBIT_FA_MODEL
+ORBIT_FA_MODEL=<model-id>               # required; list with `fa --list-models`
+ORBIT_FA_CREDENTIAL_ENV=FPT_API_KEY      # comma-separated credential variable NAMES
+FPT_API_KEY=<provider credential>       # value comes from your secret manager
+```
+
+Common provider variables are `FPT_API_KEY`, `OPENCODE_API_KEY`, `OPENAI_API_KEY`,
+`ANTHROPIC_API_KEY` and `GEMINI_API_KEY`. `compose.yaml` passes `FPT_API_KEY` and
+`OPENCODE_API_KEY` through to the worker by default; for another provider add
+`YOUR_PROVIDER_API_KEY: ${YOUR_PROVIDER_API_KEY:-}` to the worker environment. The desktop app
+forwards only `ORBIT_FA_*`, the limits below, and the credential names listed in
+`ORBIT_FA_CREDENTIAL_ENV`.
+
+Rules enforced by the worker:
+
+- Only names listed in `ORBIT_FA_CREDENTIAL_ENV` reach the `fa` child. Gates and other children
+  never receive them. Reserved names (`DATABASE_URL`, `DOCKER_*`, `ORBIT_*`, `HOME`, `PATH`, …) are
+  rejected.
+- Credentials are passed as environment variables, never as `--api-key` argv, and their values are
+  redacted before events, DTOs, reports or Git evidence are written.
+- In `fa` mode a model and a credential source are required. Missing values fail startup with the
+  variable **name** and an actionable message, never the value.
+- `ORBIT_FA_ALLOW_AMBIENT_AUTH=1` is only for a provider that needs no credentials (for example a
+  local OpenAI-compatible endpoint).
+
+### Output modes and failure policy
+
+`ORBIT_FA_OUTPUT_MODE=json` (default) passes the prompt as argv:
+`fa --mode json --print --no-session [--provider … --model …] <prompt>`.
+`ORBIT_FA_OUTPUT_MODE=rpc` starts `fa --mode rpc --no-session …` and sends the prompt as the RPC
+`prompt` command on stdin. Both modes were checked against the installed CLI without a model call
+by the adapter contract suite.
+
+Provider authentication and configuration failures end the run as terminal `FAILED` instead of
+burning retries. Quota, provider, timeout and unknown failures stay retryable up to the run's
+`max_attempts`, then become `FAILED`; an expired lease is reaped by the worker. Every path
+therefore converges on an observable terminal run.
+
+### Limits
+
+| Variable                       | Default     | Constraint     |
+| ------------------------------ | ----------- | -------------- |
+| `ORBIT_RUN_TIMEOUT_MS`         | `120000`    | 1000–600000 ms |
+| `ORBIT_AGENT_MAX_RECORDS`      | `10000`     | 1–100000       |
+| `ORBIT_AGENT_MAX_RECORD_BYTES` | `1048576`   | 1 KiB–10 MiB   |
+| `ORBIT_AGENT_MAX_LINE_BYTES`   | `1048576`   | 1 KiB–10 MiB   |
+| `ORBIT_AGENT_MAX_FILE_BYTES`   | `268435456` | 1 KiB–2 GiB    |
+| `ORBIT_AGENT_MAX_OPEN_FILES`   | `2048`      | 16–65536       |
+
+### Live acceptance smoke
+
+A live acceptance smoke is recorded only when provider credentials are available and the operator
+has explicitly approved a paid model call. Run the normal acceptance flow with
+`ORBIT_AGENT_MODE=fa` and retain `reports/acceptance.json` plus the run's gates, review and exact diff.
+Until that run is recorded, live `fa` success remains a release blocker (`RR-7` in
+`THREAT_MODEL.md`), not a claim of this runbook.
 
 ## Evidence checklist
 

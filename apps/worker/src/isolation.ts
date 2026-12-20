@@ -54,12 +54,18 @@ export function assertWorkspacePath(workspace: string, root?: string): string {
  * through a shared /tmp or the worker's home directory. Docker endpoints and
  * credentials are intentionally absent.
  */
-export function buildAgentEnvironment(input: { base?: NodeJS.ProcessEnv; workspace: string; runId?: string }): Record<string, string> {
+export function buildAgentEnvironment(input: {
+  base?: NodeJS.ProcessEnv;
+  workspace: string;
+  runId?: string;
+  /** Explicit provider credential names for the fa child only; gates never pass this. */
+  extraAllowlist?: readonly string[];
+}): Record<string, string> {
   const base = input.base ?? process.env;
   const environment: Record<string, string> = {};
-  for (const key of AGENT_ENV_ALLOWLIST) {
+  for (const key of [...AGENT_ENV_ALLOWLIST, ...(input.extraAllowlist ?? [])]) {
     const value = base[key];
-    if (value !== undefined) environment[key] = value;
+    if (value !== undefined && value !== '') environment[key] = value;
   }
   const paths = agentWorkspacePaths(input.workspace);
   environment.HOME = paths.home;

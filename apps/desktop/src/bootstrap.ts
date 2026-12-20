@@ -181,6 +181,38 @@ export function buildBackendEnvironment(input: BackendEnvironmentInput): Record<
   };
 }
 
+const AGENT_RUNTIME_ENV = [
+  'ORBIT_FA_OUTPUT_MODE',
+  'ORBIT_FA_PROVIDER',
+  'ORBIT_FA_MODEL',
+  'ORBIT_FA_CREDENTIAL_ENV',
+  'ORBIT_FA_ALLOW_AMBIENT_AUTH',
+  'ORBIT_FA_EXECUTABLE',
+  'ORBIT_AGENT_MAX_RECORDS',
+  'ORBIT_AGENT_MAX_RECORD_BYTES',
+  'ORBIT_AGENT_MAX_LINE_BYTES',
+  'ORBIT_AGENT_MAX_FILE_BYTES',
+  'ORBIT_AGENT_MAX_OPEN_FILES',
+] as const;
+
+/**
+ * Copies only real-agent configuration and the explicitly named provider
+ * credentials from the Electron process into the backend child environment.
+ * The renderer and IPC never receive this object.
+ */
+export function forwardAgentEnvironment(source: NodeJS.ProcessEnv): Record<string, string> {
+  const forwarded: Record<string, string> = {};
+  for (const name of AGENT_RUNTIME_ENV) {
+    const value = source[name];
+    if (value !== undefined) forwarded[name] = value;
+  }
+  for (const name of (source.ORBIT_FA_CREDENTIAL_ENV ?? '').split(',').map((entry) => entry.trim())) {
+    const value = name ? source[name] : undefined;
+    if (name && value !== undefined) forwarded[name] = value;
+  }
+  return forwarded;
+}
+
 export interface RuntimeLayout {
   backendRoot: string;
   apiEntry: string;
