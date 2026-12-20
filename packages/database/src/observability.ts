@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, statfs, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readdir, readFile, statfs, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import {
@@ -235,7 +235,11 @@ export async function writeSupportBundle(
     secrets,
   );
   await mkdir(options.outputDir, { recursive: true, mode: 0o700 });
+  // mkdir/writeFile modes only apply on creation: tighten a pre-existing
+  // support volume or bundle file as well, since bundles are diagnostics.
+  await chmod(options.outputDir, 0o700);
   const path = join(options.outputDir, `orbit-support-${status.generatedAt.replace(/[:.]/g, '-')}.json`);
   await writeFile(path, `${JSON.stringify(bundle, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
+  await chmod(path, 0o600);
   return { path, bundle };
 }

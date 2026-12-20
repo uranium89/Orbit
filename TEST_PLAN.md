@@ -682,3 +682,40 @@ Real-artifact evidence:
 - Desktop: `npm run test:desktop` passes the embedded-backend workflow, restart and persistence. A freshly built `linux-unpacked` package passes `desktop-window-smoke.mjs` with `ORBIT_DESKTOP_WINDOW_WORKFLOW=1` under `xvfb`: login → merge, renderer isolation, upgrade/restart and graceful quit.
 - Not rerun: mutation and coverage. They are scoped to `packages/core` domain code, which this renderer-only change does not touch; the last recorded results remain in the Issue #38 section.
 - No live `fa` model call was made; the deterministic fake agent produced the workflow evidence, and no live-model success is claimed.
+
+## Issue #42: support bundle permissions on a fresh install
+
+Scope: a fresh Compose `support` volume must be writable by the documented unprivileged `ops`
+service, so `ops:support-bundle` succeeds without `--user root` or a host `chown`. The bundle stays
+redacted and owner-only (0600 file in a 0700 directory); other ops paths and backup/restore behavior
+are unchanged. No credential or bundle content is added to Git.
+
+| #   | Type              | Status | Command or artifact                                                                                           | Reason                                                                                                                                                                                  |
+| --- | ----------------- | ------ | ------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Unit tests        | run    | `npm run test:unit`                                                                                           | 17 files / 129 tests in 9.29 s, including the new ops-image regression that requires `/data/support` to be pre-created, node-owned and 0700 while ops stays `USER node`.                |
+| 2   | Component tests   | run    | `npx vitest run tests/component/observability.spec.ts tests/component/operations.spec.ts --testTimeout=60000` | 2 files / 10 tests: a pre-existing 0755 support directory is tightened to 0700, the bundle is 0600 and redacted, and the backup/restore/upgrade drill still passes.                     |
+| 4   | Contract tests    | run    | `npm run test:contract`                                                                                       | 5 files / 36 tests: no DTO, OpenAPI, `fa` adapter or `.orbit.yml` contract changed.                                                                                                     |
+| 7   | Smoke tests       | run    | `npm run test:smoke`                                                                                          | The running Compose stack is healthy (postgres/api/worker/web), `migrate` exited 0, worker `fa` preflight passed 7/7, readiness is 200 and the web page is 200.                         |
+| 10  | Mutation tests    | skip   | `npm run test:mutation`                                                                                       | Stryker is scoped to `run-policy.ts`/`run-state.ts`, which this operations fix does not change.                                                                                         |
+| 12  | Static analysis   | run    | `npm run typecheck`                                                                                           | Strict TypeScript passes for the database observability module and the new regression test.                                                                                             |
+| 13  | Lint / formatting | run    | `npm run lint`; `npm run format:check`                                                                        | ESLint passes (3 pre-existing React hook warnings) and Prettier is clean.                                                                                                               |
+| 19  | Penetration tests | skip   | none                                                                                                          | No endpoint, authorization or input boundary changed; the ops container keeps uid 1000, `no-new-privileges` and `cap_drop: ALL`, and no root user or privileged init service was added. |
+| 20  | Threat modeling   | run    | Design `securityReview`; `git diff --check`; secret inspection                                                | The support directory is owner-only, the bundle remains allowlist-only and redacted, and CI checks modes plus absence of the deployment URL/password without printing either.           |
+| 21  | Dependency audit  | skip   | `npm run audit`                                                                                               | No dependency or lockfile changed.                                                                                                                                                      |
+
+Contract-first check: `npx vitest run tests/unit/ops-image.spec.ts` failed before the fix
+(`Dockerfile.ops` did not create `/data/support`) and passes after.
+
+Real-artifact evidence:
+
+- Fresh Compose project `orbit42` with fresh named volumes, running the documented command as the
+  default user: `docker compose --profile ops run --rm ops npm run ops:support-bundle` succeeded.
+  Inside the container the bundle was owned by uid 1000, the file mode was 0600, the support
+  directory mode was 0700, the format was `orbit-support-bundle` v1, and the serialized bundle
+  contained neither `DATABASE_URL` nor its password.
+- On the same fresh stack, after migrations, `db:backup` produced a manifest and
+  `db:verify-backup --backup <path>` verified the four applied migrations and the repository count;
+  the component operations drill above also covers restore, upgrade and rollback.
+- `npm run typecheck`, `npm run lint` and `npm run format:check` pass.
+- CI now builds the ops image and runs the support-bundle permission/redaction check as part of the
+  deployment job, so a fresh-volume regression fails the pipeline.

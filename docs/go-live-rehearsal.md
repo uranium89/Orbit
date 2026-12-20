@@ -71,13 +71,13 @@ Compose live acceptance passed separately with `opencode-go/subq-savant-1.4-free
 
 ## Findings
 
-| Id  | Severity | Finding                                                                                                                                                               | Action                                  |
-| --- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
-| F1  | Medium   | `ops:support-bundle` fails with `EACCES` on a fresh install: the `/data/support` volume is root-owned while the ops service runs as uid 1000. `--user root` succeeds. | Follow-up issue; workaround documented. |
-| F2  | Medium   | The release worker image has no `fa` binary, so `ORBIT_AGENT_MODE=fa` cannot run in the packaged Compose deployment without an operator-provided binary.              | Follow-up issue; limitation documented. |
-| F3  | Low      | A vague refined story produced a no-op run, and a story that does not match the managed-repo scaffold fails the security gate with an unhelpful ENOENT.               | Follow-up issue; guidance documented.   |
-| F4  | Low      | The unit suite took 13 s on this 2 vCPU host, above the 10 s target.                                                                                                  | Observation only.                       |
-| F5  | Low      | `npm run release:verify` requires the manifest commit to equal HEAD, while the drill accepts an ancestor with the same tree.                                          | Observation only.                       |
+| Id  | Severity | Finding                                                                                                                                                               | Action                                                                                                                                  |
+| --- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| F1  | Medium   | `ops:support-bundle` fails with `EACCES` on a fresh install: the `/data/support` volume is root-owned while the ops service runs as uid 1000. `--user root` succeeds. | Fixed for fresh volumes by #42 (image pre-creates `0700` `node`-owned `/data/support`); older volumes need a one-time ownership repair. |
+| F2  | Medium   | The release worker image has no `fa` binary, so `ORBIT_AGENT_MODE=fa` cannot run in the packaged Compose deployment without an operator-provided binary.              | Follow-up issue; limitation documented.                                                                                                 |
+| F3  | Low      | A vague refined story produced a no-op run, and a story that does not match the managed-repo scaffold fails the security gate with an unhelpful ENOENT.               | Follow-up issue; guidance documented.                                                                                                   |
+| F4  | Low      | The unit suite took 13 s on this 2 vCPU host, above the 10 s target.                                                                                                  | Observation only.                                                                                                                       |
+| F5  | Low      | `npm run release:verify` requires the manifest commit to equal HEAD, while the drill accepts an ancestor with the same tree.                                          | Observation only.                                                                                                                       |
 
 No critical or high product or security blocker was found.
 
