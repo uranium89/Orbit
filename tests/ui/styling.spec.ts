@@ -10,7 +10,7 @@ import { createProject, login, uniqueName } from './flow';
  * when CSP blocks every antd style. This suite asserts computed styles and the
  * browser CSP console, so a style-blocking CSP fails on desktop and mobile.
  */
-test('Ant Design runtime styles apply without CSP violations', async ({ page }) => {
+test('Ant Design runtime styles apply without CSP violations', async ({ page, isMobile }) => {
   const cspViolations = watchCspViolations(page);
 
   await page.goto('/');
@@ -22,6 +22,17 @@ test('Ant Design runtime styles apply without CSP violations', async ({ page }) 
 
   await login(page);
   await expectAntdStyled(page, 'projects');
+
+  // The dashboard shell itself: a fixed-width sidebar on desktop, an explicit
+  // menu control (no squeezed sidebar) on phones.
+  if (isMobile) {
+    await expect(page.getByRole('button', { name: 'Open navigation menu' })).toBeVisible();
+    await expect(page.locator('.ant-layout-sider')).toHaveCount(0);
+  } else {
+    await expect(page.locator('.ant-layout-sider')).toHaveCSS('width', '248px');
+    await expect(page.locator('.ant-layout-sider')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+    await expect(page.locator('.ant-layout-header')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  }
 
   await createProject(page, uniqueName('Styled project'));
   await expectAntdStyled(page, 'project');

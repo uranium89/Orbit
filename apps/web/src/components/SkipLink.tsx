@@ -11,6 +11,12 @@ export function SkipLink() {
   return (
     <a
       href="#main-content"
+      onClick={(event) => {
+        // The app is hash-routed: letting the default anchor jump change the
+        // hash would navigate away from the current run. Move focus instead.
+        event.preventDefault();
+        document.getElementById('main-content')?.focus();
+      }}
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
       style={{

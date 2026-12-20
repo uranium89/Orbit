@@ -17,7 +17,7 @@ const directory = resolve(process.cwd(), 'reports/ui-redesign/after');
 
 test.skip(!capture, 'Set ORBIT_CAPTURE_SCREENSHOTS=1 to regenerate the after screenshots.');
 
-test('captures the redesigned pages', async ({ page }, testInfo) => {
+test('captures the redesigned pages', async ({ page, isMobile }, testInfo) => {
   const prefix = testInfo.project.name === 'chromium-mobile' ? 'mobile' : 'desktop';
   const shot = async (name: string): Promise<void> => {
     await mkdir(directory, { recursive: true });
@@ -29,6 +29,12 @@ test('captures the redesigned pages', async ({ page }, testInfo) => {
 
   await login(page);
   await shot('projects');
+  if (isMobile) {
+    await page.getByRole('button', { name: 'Open navigation menu' }).click();
+    await expect(page.getByRole('dialog', { name: 'Orbit navigation' })).toBeVisible();
+    await shot('navigation-drawer');
+    await page.keyboard.press('Escape');
+  }
 
   await createProject(page, uniqueName('Screenshot project'));
   await shot('project');

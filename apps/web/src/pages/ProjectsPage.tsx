@@ -1,6 +1,6 @@
 import type { ProjectDto } from '@orbit/contracts';
-import { PlusOutlined, ReloadOutlined } from '@ant-design/icons';
-import { Alert, App as AntApp, Button, Card, Empty, Flex, Form, Input, Listy, Skeleton, Typography, theme as antdTheme } from 'antd';
+import { AppstoreOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
+import { Alert, App as AntApp, Button, Card, Col, Empty, Flex, Form, Input, Listy, Row, Skeleton, Statistic, Tag, Typography, theme as antdTheme } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
 
 import { api, errorMessage } from '../api';
@@ -51,26 +51,32 @@ export function ProjectsPage() {
       </Typography.Title>
       <Typography.Paragraph type="secondary">Each project owns one managed repository. Runs branch from main and wait for your approval.</Typography.Paragraph>
 
-      <Card style={{ marginBottom: token.margin }}>
-        <Form form={form} layout="inline" onFinish={(values: { name: string }) => void create(values)} style={{ rowGap: token.marginSM }}>
-          <Form.Item
-            label="New project"
-            name="name"
-            rules={[
-              { required: true, message: 'Enter a project name.' },
-              { min: 2, max: 80, message: 'Use 2 to 80 characters.' },
-            ]}
-            style={{ flex: '1 1 280px' }}
-          >
-            <Input placeholder="Payments service" maxLength={80} />
-          </Form.Item>
-          <Form.Item>
-            <Button type="primary" htmlType="submit" icon={<PlusOutlined />} loading={pending}>
-              Create project
-            </Button>
-          </Form.Item>
-        </Form>
-      </Card>
+      <Row gutter={[token.margin, token.margin]} style={{ marginBottom: token.margin }}>
+        <Col xs={24} md={8}>
+          <Card>
+            <Statistic title="Projects you can access" value={projects?.length ?? 0} prefix={<AppstoreOutlined />} loading={projects === null} />
+          </Card>
+        </Col>
+        <Col xs={24} md={16}>
+          <Card title="Create a project">
+            <Form form={form} layout="vertical" onFinish={(values: { name: string }) => void create(values)}>
+              <Form.Item
+                label="New project"
+                name="name"
+                rules={[
+                  { required: true, message: 'Enter a project name.' },
+                  { min: 2, max: 80, message: 'Use 2 to 80 characters.' },
+                ]}
+              >
+                <Input placeholder="Payments service" maxLength={80} />
+              </Form.Item>
+              <Button type="primary" htmlType="submit" icon={<PlusOutlined />} loading={pending}>
+                Create project
+              </Button>
+            </Form>
+          </Card>
+        </Col>
+      </Row>
 
       {error && (
         <div id="projects-error" style={{ marginBottom: token.margin }}>
@@ -87,14 +93,14 @@ export function ProjectsPage() {
         </div>
       )}
 
-      {projects === null ? (
-        <Card role="status" aria-live="polite">
-          <Skeleton active paragraph={{ rows: 3 }} title />
-        </Card>
-      ) : projects.length === 0 ? (
-        <Empty description="No projects yet. Create one above to give runs a repository." />
-      ) : (
-        <Card>
+      <Card title="All projects" extra={projects ? <Tag>{projects.length}</Tag> : undefined}>
+        {projects === null ? (
+          <div role="status" aria-live="polite">
+            <Skeleton active paragraph={{ rows: 3 }} title />
+          </div>
+        ) : projects.length === 0 ? (
+          <Empty description="No projects yet. Create one above to give runs a repository." />
+        ) : (
           <Listy
             items={projects}
             rowKey="id"
@@ -107,8 +113,8 @@ export function ProjectsPage() {
               </Flex>
             )}
           />
-        </Card>
-      )}
+        )}
+      </Card>
     </section>
   );
 }

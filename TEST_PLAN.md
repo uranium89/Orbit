@@ -654,3 +654,31 @@ Real-artifact evidence:
 - `npm run lint` passes (0 errors, 3 pre-existing React hook warnings); `npm run format:check` passes.
 - `npm run build -w @orbit/web` passes.
 - No live `fa` acceptance was rerun: this change is covered deterministically and no live success is claimed. The existing packaged live evidence remains the #43 record above.
+
+## Issue #40: Ant Design admin dashboard shell
+
+Scope: refine the merged Ant Design interface into an admin shell (desktop sidebar, mobile
+navigation drawer, breadcrumb context, account menu) and organize project, run, gate, diff and
+approval content into dashboard panels. Routes, API contracts, SSE, authorization and the
+human-approval/merge policy are unchanged; no backend behavior was modified.
+
+| #   | Type              | Status | Command or artifact                                                               | Reason                                                                                                                                                                                                 |
+| --- | ----------------- | ------ | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1   | Unit tests        | run    | `npm run test:unit`                                                               | 16 files / 127 tests pass; domain and store behavior is untouched.                                                                                                                                     |
+| 4   | Contract tests    | run    | `npm run test:contract`                                                           | 5 files / 36 tests pass: no DTO, OpenAPI or `.orbit.yml` change.                                                                                                                                       |
+| 6   | Regression tests  | run    | `npx playwright test tests/ui/workflow.spec.ts`                                   | Desktop and Pixel 7 both complete login → project/story → dispatch → live run → evidence → approval → merge, and the stored run record proves the merged commit follows the human approval.            |
+| 7   | Smoke tests       | run    | `npm run verify:production-smoke`                                                 | HTTPS ingress smoke passes with the unchanged CSP, Secure/HttpOnly/SameSite=Strict cookie, unpublished plain HTTP and styled Ant Design components in Chromium.                                        |
+| 12  | Static analysis   | run    | `npm run typecheck`; `npm run build -w @orbit/web`                                | Strict TypeScript and the Vite production build pass.                                                                                                                                                  |
+| 13  | Lint / formatting | run    | `npm run lint`; `npm run format:check`; `antd lint apps/web/src --format json`    | ESLint and Prettier pass; the Ant Design CLI reports 0 issues (0 deprecated, 0 a11y, 0 usage, 0 performance).                                                                                          |
+| 18  | UI/UX tests       | run    | `npx playwright test tests/ui/{dashboard,styling,a11y,workflow,security}.spec.ts` | 10 Playwright tests pass (5 specs × desktop + Pixel 7): shell/drawer focus return, computed styles/CSP, axe, full workflow and stored-XSS. The 2 opt-in screenshot tests were captured separately.     |
+| 19  | Penetration tests | run    | `npm run test:security`; `tests/ui/security.spec.ts`                              | 6 files / 21 tests pass plus the browser stored-XSS regression on both viewports.                                                                                                                      |
+| 20  | Threat modeling   | run    | Design `securityReview`; `git diff --check`; secret inspection                    | The change is renderer-only: no new API call, no credential, no CSP change (`script-src` stays `'self'`), and authorization/approval remain server-enforced. No secret or generated artifact is added. |
+
+Real-artifact evidence:
+
+- `npm run typecheck`, `npm run lint`, `npm run format:check` and `npm run build -w @orbit/web` pass.
+- Browser: 10 Playwright tests pass across Chromium desktop and Pixel 7; axe reports no violations on login, projects, project and the run awaiting approval. No horizontal overflow on either viewport.
+- Screenshots: `ORBIT_CAPTURE_SCREENSHOTS=1 npx playwright test tests/ui/screenshots.spec.ts` regenerated desktop/mobile login, projects, project, run awaiting approval, approved-confirm and the mobile navigation drawer; each was visually inspected (reports/ is gitignored).
+- Desktop: `npm run test:desktop` passes the embedded-backend workflow, restart and persistence. A freshly built `linux-unpacked` package passes `desktop-window-smoke.mjs` with `ORBIT_DESKTOP_WINDOW_WORKFLOW=1` under `xvfb`: login → merge, renderer isolation, upgrade/restart and graceful quit.
+- Not rerun: mutation and coverage. They are scoped to `packages/core` domain code, which this renderer-only change does not touch; the last recorded results remain in the Issue #38 section.
+- No live `fa` model call was made; the deterministic fake agent produced the workflow evidence, and no live-model success is claimed.
