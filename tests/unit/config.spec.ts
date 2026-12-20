@@ -29,8 +29,47 @@ describe('fail-closed environment configuration', () => {
   });
 
   it('applies documented local defaults', () => {
-    expect(loadConfig(apiEnvironment)).toMatchObject({ port: 3000, agentMode: 'fake', cookieSecure: false });
+    expect(loadConfig(apiEnvironment)).toMatchObject({
+      port: 3000,
+      agentMode: 'fake',
+      deploymentProfile: 'development',
+      cookieSecure: false,
+      trustProxy: false,
+    });
     expect(loadWorkerConfig(workerEnvironment)).toMatchObject({ healthPort: 3001, agentMode: 'fake', agentOutputMode: 'json', faCredentialEnv: [] });
+  });
+
+  it('fails closed when the production profile is not HTTPS, proxied and cookie-secure', () => {
+    expect(() => loadConfig({ ...apiEnvironment, ORBIT_DEPLOYMENT_PROFILE: 'production' })).toThrow(/COOKIE_SECURE/);
+    expect(() => loadConfig({ ...apiEnvironment, ORBIT_DEPLOYMENT_PROFILE: 'production' })).toThrow(/ORBIT_TRUST_PROXY/);
+    expect(() => loadConfig({ ...apiEnvironment, ORBIT_DEPLOYMENT_PROFILE: 'production' })).toThrow(/ORBIT_PUBLIC_ORIGIN/);
+    expect(() =>
+      loadConfig({
+        ...apiEnvironment,
+        ORBIT_DEPLOYMENT_PROFILE: 'production',
+        COOKIE_SECURE: 'true',
+        ORBIT_TRUST_PROXY: 'true',
+        ORBIT_PUBLIC_ORIGIN: 'http://orbit.example.com',
+      }),
+    ).toThrow(/https/);
+
+    expect(
+      loadConfig({
+        ...apiEnvironment,
+        ORBIT_DEPLOYMENT_PROFILE: 'production',
+        COOKIE_SECURE: 'true',
+        ORBIT_TRUST_PROXY: 'true',
+        ORBIT_PUBLIC_ORIGIN: 'https://orbit.example.com',
+      }),
+    ).toMatchObject({ deploymentProfile: 'production', cookieSecure: true, trustProxy: true, publicOrigin: 'https://orbit.example.com' });
+  });
+
+  it('rejects ambiguous booleans and out-of-range workload limits instead of guessing', () => {
+    expect(() => loadConfig({ ...apiEnvironment, COOKIE_SECURE: 'yes' })).toThrow(/COOKIE_SECURE/);
+    expect(() => loadConfig({ ...apiEnvironment, ORBIT_TRUST_PROXY: '1' })).toThrow(/ORBIT_TRUST_PROXY/);
+    expect(() => loadConfig({ ...apiEnvironment, ORBIT_LOGIN_ACCOUNT_MAX_FAILURES: '0' })).toThrow(/ORBIT_LOGIN_ACCOUNT_MAX_FAILURES/);
+    expect(() => loadConfig({ ...apiEnvironment, ORBIT_AUTHENTICATED_RATE_LIMIT_MAX: '0' })).toThrow(/ORBIT_AUTHENTICATED_RATE_LIMIT_MAX/);
+    expect(() => loadConfig({ ...apiEnvironment, ORBIT_DISPATCH_RATE_LIMIT_MAX: '0' })).toThrow(/ORBIT_DISPATCH_RATE_LIMIT_MAX/);
   });
 
   it('requires a model and an explicit credential source for real fa runs', () => {

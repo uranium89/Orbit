@@ -78,7 +78,14 @@ Compose reads `.env` automatically. Missing required values fail interpolation b
 | `ORBIT_WORKER_HEALTH_PORT`    | no       | `3001`              | Internal worker health port                                      |
 | `ORBIT_BIND_HOST`             | no       | `0.0.0.0`           | API bind address; the desktop app sets `127.0.0.1`               |
 | `ORBIT_WORKER_BIND_HOST`      | no       | `0.0.0.0`           | Worker health bind address; the desktop app sets `127.0.0.1`     |
-| `COOKIE_SECURE`               | no       | `false`             | Set to `true` only when serving over HTTPS                       |
+| `ORBIT_DEPLOYMENT_PROFILE`    | no       | `development`       | `development` or fail-closed `production`                        |
+| `COOKIE_SECURE`               | no       | `false`             | Required `true` in the production profile (HTTPS)                |
+| `ORBIT_TRUST_PROXY`           | no       | `false`             | Required `true` in production; trusts exactly one proxy hop      |
+| `ORBIT_PUBLIC_ORIGIN`         | prod     | none                | Public `https://` origin used for CSRF origin checks             |
+| `ORBIT_HTTPS_BIND`            | no       | `127.0.0.1`         | Host interface for the HTTPS ingress in `compose.https.yaml`     |
+| `ORBIT_HTTPS_PORT`            | no       | `8443`              | Host TLS port for the HTTPS ingress                              |
+| `ORBIT_TLS_CERT_FILE`         | https    | none                | Host path to the PEM certificate chain (never committed)         |
+| `ORBIT_TLS_KEY_FILE`          | https    | none                | Host path to the PEM private key (never committed)               |
 
 Real-agent runs also accept bounded resource limits (`ORBIT_AGENT_MAX_RECORDS`,
 `ORBIT_AGENT_MAX_RECORD_BYTES`, `ORBIT_AGENT_MAX_LINE_BYTES`, `ORBIT_AGENT_MAX_FILE_BYTES`,
@@ -87,9 +94,36 @@ Real-agent runs also accept bounded resource limits (`ORBIT_AGENT_MAX_RECORDS`,
 
 The Compose file constructs internal `DATABASE_URL` values. API listens internally on port `3000`; worker health listens internally on `3001`. Only web is published to the host, on `127.0.0.1` by default. For smoke against a different address, set `ORBIT_BASE_URL`; set `ORBIT_HTTP_PORT` in the shell as well when using a non-default published port.
 
+Brute-force and authenticated workload controls are bounded per account and per user by cost class: failed logins are limited by both normalized account and client address, state-changing API requests (POST/PUT/PATCH/DELETE) share a per-user ceiling, and run dispatch has a stricter per-user ceiling. The defaults are `ORBIT_LOGIN_ACCOUNT_MAX_FAILURES=5`, `ORBIT_LOGIN_ADDRESS_MAX_FAILURES=20`, `ORBIT_AUTHENTICATED_RATE_LIMIT_MAX=600` mutations and `ORBIT_DISPATCH_RATE_LIMIT_MAX=30` dispatches per user per minute. Safe read-only requests (GET/HEAD) are authenticated and authorized on every route but are deliberately not count-limited: a read-only dashboard legitimately issues many concurrent requests and a per-user request quota cannot distinguish that from abuse, so reads are bounded by HTTP server and database pool capacity (verified by the 30-user read-only performance gate) while count limits protect the expensive surfaces. Human approval and merge authorization are unchanged by these limits.
+
+### HTTPS production profile
+
+For a controlled self-hosted beta behind TLS, use the HTTPS override instead of the plain HTTP stack:
+
+```sh
+ORBIT_PUBLIC_ORIGIN=https://orbit.example.com \
+ORBIT_TLS_CERT_FILE=/etc/orbit/tls/fullchain.pem \
+ORBIT_TLS_KEY_FILE=/etc/orbit/tls/privkey.pem \
+docker compose -f compose.yaml -f compose.https.yaml up --build -d
+```
+
+`compose.https.yaml` publishes only the TLS ingress (port `8443`, bound to `127.0.0.1` unless `ORBIT_HTTPS_BIND` explicitly says otherwise), mounts the certificate and key read-only, and forces the API into the production profile with `COOKIE_SECURE=true`, one trusted proxy hop and an `https://` public origin. The API refuses to start if any of those production invariants is missing or insecure. Set `ORBIT_HTTPS_BIND=0.0.0.0` only when you deliberately want the TLS port on another interface; the default can never expose Orbit accidentally. Certificates and private keys are operator files and must never be committed.
+
+Verify the profile without starting containers:
+
+```sh
+npm run verify:production-profile
+```
+
+Run the full HTTPS smoke (ephemeral self-signed certificate and throwaway credentials, cleaned up afterwards):
+
+```sh
+npm run verify:production-smoke
+```
+
 ## Authentication and authorization
 
-The API bootstraps the configured admin user at startup; there is no public registration endpoint. `POST /api/auth/login` verifies a scrypt password hash and creates a PostgreSQL-backed session. Only a SHA-256 hash of the random session token is stored. The `orbit_session` cookie is `HttpOnly`, `SameSite=Strict`, `Path=/`, expires after 12 hours, and adds `Secure` only when `COOKIE_SECURE=true` (use that behind HTTPS). Login attempts are rate limited per client address.
+The API bootstraps the configured admin user at startup; there is no public registration endpoint. `POST /api/auth/login` verifies a scrypt password hash and creates a PostgreSQL-backed session. Only a SHA-256 hash of the random session token is stored. The `orbit_session` cookie is `HttpOnly`, `SameSite=Strict`, `Path=/`, expires after 12 hours, and adds `Secure` only when `COOKIE_SECURE=true` (required behind HTTPS). Login attempts are rate limited per client address and locked per account after repeated failures; unknown accounts get the same generic response.
 
 Project access is governed by `project_members`. Creating a project records its creator as the owner member, and the migration backfills existing project owners. Every project, story, run, event, evidence, approval, and merge route resolves the requested identifier through that membership policy; a non-member receives the same `404` as a missing resource. Approval and merge mutations re-check membership inside their database transactions. The merge remains fail closed and still requires the recorded human approval.
 
@@ -225,7 +259,8 @@ works without it).
 
 ## Local security boundaries
 
-- PostgreSQL, API, and worker have no host-published ports; web is the only ingress and binds to `127.0.0.1` by default.
+- PostgreSQL, API, and worker have no host-published ports; web is the only ingress and binds to `127.0.0.1` by default. The HTTPS production profile keeps the same rule with a TLS listener and read-only certificate mounts.
+- Security headers (CSP, nosniff, frame denial, referrer policy, permissions policy) are set by both nginx and the API; HSTS is emitted only by the HTTPS production profile.
 - API and worker run as the unprivileged `node` user with Linux capabilities dropped and `no-new-privileges` enabled.
 - Database credentials and local secrets come only from ignored `.env` values. `.env.example` intentionally contains empty credential placeholders.
 - Backend images install from `package-lock.json` with `npm ci`; container base images use explicit versioned tags.

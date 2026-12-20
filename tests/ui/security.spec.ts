@@ -1,0 +1,28 @@
+import { expect, test } from '@playwright/test';
+
+import { createProject, createStory, login, uniqueName } from './flow';
+
+/**
+ * Stored-XSS browser regression: hostile project/story text is persisted through
+ * the real API and rendered by the real UI. It must appear as text and must
+ * never create executable elements or run the marker assignment.
+ */
+test('stored project and story content renders as inert text', async ({ page }) => {
+  await login(page);
+
+  const marker = uniqueName('xss');
+  const payload = (kind: string) => `<${kind} onload=window.__orbitXss='${marker}'>`;
+  const projectName = `<img src=x onerror=window.__orbitXss='${marker}'>`;
+  const storyTitle = `<script>window.__orbitXss='${marker}'</script>`;
+  const storyDescription = `Stored payload ${payload('img')} must stay text.`;
+  const storyCriteria = `Stored payload ${payload('svg')} must stay text.`;
+
+  await createProject(page, projectName);
+  await createStory(page, { title: storyTitle, description: storyDescription, criteria: storyCriteria });
+
+  await expect(page.getByRole('heading', { name: projectName, level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: storyTitle, level: 3 })).toBeVisible();
+  await expect(page.locator('img[src="x"]')).toHaveCount(0);
+  await expect(page.locator('script', { hasText: '__orbitXss' })).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as { __orbitXss?: string }).__orbitXss)).toBeUndefined();
+});

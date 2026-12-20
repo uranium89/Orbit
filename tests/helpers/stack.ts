@@ -40,7 +40,15 @@ export async function startTestStack(): Promise<TestStack> {
     agentMode: 'fake',
     host: '127.0.0.1',
     port: 3000,
+    deploymentProfile: 'development',
     cookieSecure: false,
+    trustProxy: false,
+    loginAccountMaxFailures: 1_000,
+    loginAccountWindowSeconds: 900,
+    loginAddressMaxFailures: 10_000,
+    loginAddressWindowSeconds: 900,
+    authenticatedRateLimitMax: 1_000_000,
+    dispatchRateLimitMax: 1_000_000,
   };
   const app = await createApp({ config, logger: false });
   await app.store.migrate();

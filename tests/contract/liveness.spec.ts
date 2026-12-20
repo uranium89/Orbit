@@ -13,7 +13,15 @@ const app = await createApp({
     agentMode: 'fake',
     host: '127.0.0.1',
     port: 3000,
+    deploymentProfile: 'development',
     cookieSecure: false,
+    trustProxy: false,
+    loginAccountMaxFailures: 5,
+    loginAccountWindowSeconds: 900,
+    loginAddressMaxFailures: 20,
+    loginAddressWindowSeconds: 900,
+    authenticatedRateLimitMax: 600,
+    dispatchRateLimitMax: 30,
   },
 });
 

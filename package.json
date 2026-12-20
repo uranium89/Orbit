@@ -45,7 +45,9 @@
     "test:desktop": "node scripts/desktop-smoke.mjs",
     "test:desktop:bundled": "npm run build -w @orbit/desktop && node scripts/desktop-smoke.mjs --bundled",
     "package:desktop": "npm run package -w @orbit/desktop",
-    "test:desktop:unit": "vitest run tests/desktop"
+    "test:desktop:unit": "vitest run tests/desktop",
+    "verify:production-profile": "node scripts/production-profile-check.mjs",
+    "verify:production-smoke": "node scripts/production-smoke.mjs"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.11.1",

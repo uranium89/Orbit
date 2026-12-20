@@ -62,6 +62,22 @@ Expected: `postgres` becomes healthy, the one-shot `migrate` service exits `0`, 
 `worker` become healthy and `web` starts. The first build downloads the base images and takes
 several minutes.
 
+For a controlled self-hosted beta behind TLS, use the HTTPS ingress profile instead of the plain
+HTTP stack:
+
+```sh
+ORBIT_PUBLIC_ORIGIN=https://orbit.example.com \
+ORBIT_TLS_CERT_FILE=/etc/orbit/tls/fullchain.pem \
+ORBIT_TLS_KEY_FILE=/etc/orbit/tls/privkey.pem \
+docker compose -f compose.yaml -f compose.https.yaml up --build -d
+```
+
+The TLS port defaults to loopback (`127.0.0.1:8443`); set `ORBIT_HTTPS_BIND` only when you
+deliberately expose it. The API refuses to start unless cookies are Secure, the single proxy hop is
+trusted and `ORBIT_PUBLIC_ORIGIN` is https. Certificates and keys are operator files and are
+mounted read-only; never commit them. Validate with `npm run verify:production-profile` and
+`npm run verify:production-smoke`.
+
 ## 4. Verify the deployment (smoke)
 
 ```sh
