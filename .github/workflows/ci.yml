@@ -226,7 +226,9 @@ jobs:
       - name: 'Headless desktop smoke: full fake-agent workflow, upgrade restart, forced-crash recovery'
         run: node scripts/desktop-smoke.mjs --bundled --recovery
       - name: Real Electron window smoke under xvfb (first run + upgrade, renderer isolation)
-        run: xvfb-run -a env ORBIT_DESKTOP_WINDOW_WORKFLOW=1 node scripts/desktop-window-smoke.mjs
+        run: |
+          xvfb-run -a node_modules/electron/dist/electron --no-sandbox --version
+          xvfb-run -a env ORBIT_DESKTOP_WINDOW_WORKFLOW=1 node scripts/desktop-window-smoke.mjs
       - name: Package AppImage and deb
         run: npm run package -w @orbit/desktop
       - name: Inspect packaged contents and write SHA256SUMS

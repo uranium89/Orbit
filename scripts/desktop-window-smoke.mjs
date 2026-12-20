@@ -86,17 +86,19 @@ class Cdp {
 
 async function waitForPageTarget(port, { timeoutMs = 90_000 } = {}) {
   const deadline = Date.now() + timeoutMs;
+  let lastSeen = 'no DevTools response';
   while (Date.now() < deadline) {
     try {
       const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+      lastSeen = targets.map((candidate) => `${candidate.type} ${candidate.url}`).join('; ') || 'empty target list';
       const page = targets.find((candidate) => candidate.type === 'page' && String(candidate.url).startsWith('http://127.0.0.1'));
       if (page) return page;
-    } catch {
-      // The debugging endpoint is not up yet.
+    } catch (error) {
+      lastSeen = `DevTools endpoint error: ${error instanceof Error ? error.message : String(error)}`;
     }
     await new Promise((done) => setTimeout(done, 500));
   }
-  throw new Error(`The Electron window did not load a loopback page within ${timeoutMs}ms.`);
+  throw new Error(`The Electron window did not load a loopback page within ${timeoutMs}ms. Last targets: ${lastSeen}`);
 }
 
 async function evaluate(cdp, expression) {
@@ -196,11 +198,19 @@ try {
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     let stderr = '';
+    let stdout = '';
+    let spawnError;
     child.stderr.on('data', (chunk) => {
       stderr += chunk.toString('utf8');
       if (stderr.length > 20_000) stderr = stderr.slice(-20_000);
     });
-    child.stdout.on('data', () => undefined);
+    child.stdout.on('data', (chunk) => {
+      stdout += chunk.toString('utf8');
+      if (stdout.length > 20_000) stdout = stdout.slice(-20_000);
+    });
+    child.on('error', (error) => {
+      spawnError = error;
+    });
 
     let cdp;
     let quitFailure;
@@ -209,7 +219,16 @@ try {
       try {
         page = await waitForPageTarget(port);
       } catch (error) {
-        throw new Error(`${error instanceof Error ? error.message : String(error)}\n--- Electron stderr (tail) ---\n${redact(stderr).slice(-4_000)}`);
+        throw new Error(
+          [
+            error instanceof Error ? error.message : String(error),
+            spawnError ? `--- Spawn error ---\n${spawnError.message}` : '',
+            `--- Electron stderr (tail) ---\n${redact(stderr).slice(-4_000)}`,
+            `--- Electron stdout (tail) ---\n${redact(stdout).slice(-4_000)}`,
+          ]
+            .filter(Boolean)
+            .join('\n'),
+        );
       }
       cdp = await Cdp.connect(page.webSocketDebuggerUrl);
       const origin = new URL(page.url).origin;
