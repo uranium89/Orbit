@@ -61,10 +61,10 @@ SHA256SUMS`. A mismatch means the download is corrupt or modified: do not instal
    `docker compose exec -T worker node scripts/fa-preflight.mjs`.
 7. **Before the first real project:** take a backup (`docker compose --profile ops run --rm ops npm
 run db:backup`) and verify it (`db:verify-backup`).
-8. **Support directory workaround (finding F1):** on a fresh install `/data/support` is root-owned
-   and `ops:support-bundle` fails with EACCES. Fix it once with
-   `docker compose --profile ops run --rm --user root ops chown -R node:node /data/support`, or run
-   the bundle command with `--user root`.
+8. **Support directory (finding F1, fixed for fresh installs):** the ops image pre-creates
+   `/data/support` as `node`-owned and `0700`, so `ops:support-bundle` runs as the default
+   unprivileged user. Only a support volume created by an older image needs a one-time ownership
+   repair; see `docs/observability-runbook.md`. Never run the bundle command as root.
 
 ## Known limitations of this beta
 

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -90,6 +90,8 @@ describe('operational failure injection and recovery', () => {
   it('writes an owner-only support bundle that proves state without credentials or repository content', async () => {
     const outputDir = await mkdtemp(join(tmpdir(), 'orbit-support-test-'));
     try {
+      // Simulate a pre-existing support volume with permissive modes.
+      await chmod(outputDir, 0o755);
       const result = await writeSupportBundle(stack.app.store, {
         outputDir,
         diskPaths: [outputDir],

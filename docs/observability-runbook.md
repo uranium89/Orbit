@@ -43,10 +43,16 @@ docker compose --profile ops run --rm ops npm run ops:alerts
 docker compose --profile ops run --rm ops npm run ops:support-bundle
 ```
 
-On a fresh install the `support` volume can be owned by root while the ops service runs as the
-unprivileged `node` user, so `ops:support-bundle` fails with `EACCES`. Fix the ownership once
-(`docker compose --profile ops run --rm --user root ops chown -R node:node /data/support`) or run
-the bundle command with `--user root`. This is the F1 finding of the issue #29 rehearsal.
+The ops image pre-creates `/data/support` as `node`-owned and `0700`, so a fresh `support` volume
+is writable by the unprivileged ops user and the command above needs neither `--user root` nor a
+host `chown`. Only a support volume created by an older image (or a host-managed directory with
+wrong ownership) needs a one-time repair; do not run the bundle itself as root:
+
+```sh
+docker compose --profile ops run --rm --user root ops sh -c 'chown node:node /data/support && chmod 0700 /data/support'
+```
+
+This is the F1 finding of the issue #29 rehearsal, fixed for fresh installs by issue #42.
 
 On a host-managed deployment, set `DATABASE_URL` and optionally `ORBIT_REPOSITORY_ROOT`,
 `ORBIT_BACKUP_ROOT`, `ORBIT_SUPPORT_DIR` and `ORBIT_DISK_PATHS`, then use the same npm scripts.

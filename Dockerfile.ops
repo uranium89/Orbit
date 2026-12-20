@@ -17,7 +17,12 @@ COPY packages/database/package.json packages/database/package.json
 RUN npm ci --omit=dev && npm cache clean --force
 
 COPY packages ./packages
-RUN mkdir -p /data/backups /data/repositories && chown -R node:node /data
+# A fresh named volume inherits the owner and mode of the image directory it
+# covers. Create the support directory up front so the unprivileged node user
+# can write bundles, and keep it owner-only because bundles are diagnostics.
+RUN mkdir -p /data/backups /data/repositories /data/support \
+    && chown -R node:node /data \
+    && chmod 0700 /data/support
 
 USER node
 CMD ["node", "-e", "console.log('Use: npm run db:backup|db:verify-backup|db:restore|db:upgrade|db:rollback')"]

@@ -161,6 +161,25 @@ jobs:
           echo "$output"
           path=$(node -e "process.stdout.write(JSON.parse(process.argv[1]).backup)" "$output")
           docker compose --profile ops run --rm ops npm run db:verify-backup -- --backup "$path"
+      - name: Support bundle as the default ops user
+        run: |
+          set -euo pipefail
+          output=$(docker compose --profile ops run --rm ops npm run ops:support-bundle 2>/dev/null | tail -1)
+          echo "$output"
+          docker compose --profile ops run --rm ops node -e "
+            const fs = require('node:fs');
+            const path = require('node:path');
+            const bundle = JSON.parse(process.argv[1]).bundle;
+            const file = fs.statSync(bundle);
+            const directory = fs.statSync(path.dirname(bundle));
+            if ((file.mode & 0o777) !== 0o600) throw new Error('bundle mode is not 0600');
+            if ((directory.mode & 0o777) !== 0o700) throw new Error('support directory mode is not 0700');
+            const raw = fs.readFileSync(bundle, 'utf8');
+            const url = process.env.DATABASE_URL;
+            const password = decodeURIComponent(new URL(url).password);
+            if (raw.includes(url) || raw.includes(password)) throw new Error('bundle contains deployment credentials');
+            console.log('support bundle ok: file 0600 in 0700, no deployment secret');
+          " "$output"
       - name: 'Smoke (documented limit: 60s)'
         run: npm run test:smoke
       - name: API acceptance (login -> gates/review -> approval -> merge)
