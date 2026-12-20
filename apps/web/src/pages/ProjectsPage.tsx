@@ -1,14 +1,18 @@
 import type { ProjectDto } from '@orbit/contracts';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { PlusOutlined, ReloadOutlined } from '@ant-design/icons';
+import { Alert, App as AntApp, Button, Card, Empty, Flex, Form, Input, Listy, Skeleton, Typography, theme as antdTheme } from 'antd';
+import { useCallback, useEffect, useState } from 'react';
 
 import { api, errorMessage } from '../api';
 import { formatDate } from '../format';
 
 export function ProjectsPage() {
+  const { token } = antdTheme.useToken();
+  const { message } = AntApp.useApp();
   const [projects, setProjects] = useState<ProjectDto[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [name, setName] = useState('');
   const [pending, setPending] = useState(false);
+  const [form] = Form.useForm<{ name: string }>();
 
   const load = useCallback(async () => {
     try {
@@ -20,16 +24,18 @@ export function ProjectsPage() {
   }, []);
 
   useEffect(() => {
+    // Initial fetch on mount; the loader owns the async state updates.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
   }, [load]);
 
-  async function create(event: FormEvent<HTMLFormElement>): Promise<void> {
-    event.preventDefault();
+  async function create(values: { name: string }): Promise<void> {
     setPending(true);
     setError(null);
     try {
-      await api.createProject(name.trim());
-      setName('');
+      await api.createProject(values.name.trim());
+      form.resetFields();
+      message.success('Project created.');
       await load();
     } catch (cause) {
       setError(errorMessage(cause));
@@ -40,57 +46,68 @@ export function ProjectsPage() {
 
   return (
     <section aria-labelledby="projects-title">
-      <header className="page-head">
-        <h1 id="projects-title">Projects</h1>
-        <p className="muted">Each project owns one managed repository. Runs branch from main and wait for your approval.</p>
-      </header>
+      <Typography.Title level={1} id="projects-title">
+        Projects
+      </Typography.Title>
+      <Typography.Paragraph type="secondary">Each project owns one managed repository. Runs branch from main and wait for your approval.</Typography.Paragraph>
 
-      <form className="inline-form" onSubmit={(event) => void create(event)} aria-describedby={error ? 'projects-error' : undefined}>
-        <label htmlFor="project-name">New project</label>
-        <input
-          id="project-name"
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-          minLength={2}
-          maxLength={80}
-          placeholder="Payments service"
-          required
-        />
-        <button type="submit" className="primary" disabled={pending}>
-          {pending ? 'Creating…' : 'Create project'}
-        </button>
-      </form>
+      <Card style={{ marginBottom: token.margin }}>
+        <Form form={form} layout="inline" onFinish={(values: { name: string }) => void create(values)} style={{ rowGap: token.marginSM }}>
+          <Form.Item
+            label="New project"
+            name="name"
+            rules={[
+              { required: true, message: 'Enter a project name.' },
+              { min: 2, max: 80, message: 'Use 2 to 80 characters.' },
+            ]}
+            style={{ flex: '1 1 280px' }}
+          >
+            <Input placeholder="Payments service" maxLength={80} />
+          </Form.Item>
+          <Form.Item>
+            <Button type="primary" htmlType="submit" icon={<PlusOutlined />} loading={pending}>
+              Create project
+            </Button>
+          </Form.Item>
+        </Form>
+      </Card>
 
       {error && (
-        <div id="projects-error">
-          <p className="form-error" role="alert">
-            {error}
-          </p>
-          <button className="secondary" onClick={() => void load()}>
-            Try again
-          </button>
+        <div id="projects-error" style={{ marginBottom: token.margin }}>
+          <Alert
+            type="error"
+            showIcon
+            title={error}
+            action={
+              <Button size="small" icon={<ReloadOutlined />} onClick={() => void load()}>
+                Try again
+              </Button>
+            }
+          />
         </div>
       )}
 
       {projects === null ? (
-        <p className="muted" role="status">
-          Loading projects…
-        </p>
+        <Card role="status" aria-live="polite">
+          <Skeleton active paragraph={{ rows: 3 }} title />
+        </Card>
       ) : projects.length === 0 ? (
-        <p className="empty">No projects yet. Create one above to give runs a repository.</p>
+        <Empty description="No projects yet. Create one above to give runs a repository." />
       ) : (
-        <ul className="project-list">
-          {projects.map((project) => (
-            <li key={project.id}>
-              <a className="project-link" href={`#/projects/${project.id}`}>
-                <span className="project-name">{project.name}</span>
-                <span className="muted">
+        <Card>
+          <Listy
+            items={projects}
+            rowKey="id"
+            itemRender={(project) => (
+              <Flex justify="space-between" align="center" gap="small" wrap style={{ padding: `${token.paddingXS}px 0` }}>
+                <a href={`#/projects/${project.id}`}>{project.name}</a>
+                <Typography.Text type="secondary">
                   on {project.defaultBranch}, created {formatDate(project.createdAt)}
-                </span>
-              </a>
-            </li>
-          ))}
-        </ul>
+                </Typography.Text>
+              </Flex>
+            )}
+          />
+        </Card>
       )}
     </section>
   );

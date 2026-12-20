@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 
+import { chromium } from '@playwright/test';
+
 const execFileAsync = promisify(execFile);
 
 /**
@@ -15,7 +17,10 @@ const execFileAsync = promisify(execFile);
  * production Compose model, and verifies through the TLS ingress:
  *
  * - readiness is reachable through the proxy;
- * - HSTS and the other security headers are present;
+ * - HSTS and the other security headers are present, with scripts strict and
+ *   inline styles allowed only for Ant Design's CSS-in-JS runtime;
+ * - a real Chromium page over HTTPS is actually styled by Ant Design and
+ *   reports no CSP violations on login and on the projects page;
  * - the session cookie is Secure/HttpOnly/SameSite=Strict;
  * - plain HTTP is not published to the host.
  *
@@ -126,10 +131,17 @@ try {
   assert(JSON.parse(ready.body).status === 'ready', `unexpected readiness body: ${ready.body}`);
   assert(String(ready.headers['strict-transport-security']).includes('max-age=31536000'), 'missing HSTS header');
   assert(ready.headers['x-content-type-options'] === 'nosniff', `missing nosniff header (got ${JSON.stringify(ready.headers)}); body ${ready.body}`);
-  assert(
-    String(ready.headers['content-security-policy']).includes("default-src 'self'"),
-    `missing web CSP header (got ${JSON.stringify(ready.headers['content-security-policy'])}); body ${ready.body}`,
+  const contentSecurityPolicy = String(ready.headers['content-security-policy']);
+  const csp = new Map(
+    contentSecurityPolicy.split(';').map((directive) => {
+      const [name, ...sources] = directive.trim().split(/\s+/);
+      return [name, sources.join(' ')];
+    }),
   );
+  assert(csp.get('default-src') === "'self'", `unexpected CSP default-src: ${contentSecurityPolicy}`);
+  assert(csp.get('script-src') === "'self'", `script-src must stay strict: ${contentSecurityPolicy}`);
+  assert(csp.get('style-src') === "'self' 'unsafe-inline'", `style-src must allow Ant Design CSS-in-JS without weakening scripts: ${contentSecurityPolicy}`);
+  assert(csp.get('object-src') === "'none'", `object-src must stay none: ${contentSecurityPolicy}`);
 
   const login = await request('/api/auth/login', {
     method: 'POST',
@@ -147,6 +159,50 @@ try {
   assert(['', ':0'].includes(portOutput.trim()), `plain HTTP 8080 must not be published, found: ${portOutput.trim()}`);
   const { stdout: tlsPortOutput } = await run([...compose, 'port', 'web', '8443']);
   assert(tlsPortOutput.trim().endsWith(`:${httpsPort}`), `TLS 8443 must be published on ${httpsPort}, found: ${tlsPortOutput.trim()}`);
+
+  // Browser-level check: the CSP must not block Ant Design's runtime CSS-in-JS.
+  // Header assertions alone cannot see an unstyled page, which is exactly how
+  // this regression shipped before.
+  const browser = await chromium.launch();
+  try {
+    const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1280, height: 900 } });
+    const page = await context.newPage();
+    const cspErrors = [];
+    page.on('console', (message) => {
+      if (message.type() === 'error' && /content security policy/i.test(message.text())) cspErrors.push(message.text());
+    });
+    await page.goto(origin, { waitUntil: 'networkidle' });
+
+    const primary = page.locator('.ant-btn-primary').first();
+    await primary.waitFor({ state: 'visible', timeout: 30_000 });
+    const primaryStyle = await primary.evaluate((element) => {
+      const style = globalThis.getComputedStyle(element);
+      return { backgroundColor: style.backgroundColor, borderRadius: style.borderRadius, height: style.height };
+    });
+    assert(primaryStyle.backgroundColor === 'rgb(31, 95, 191)', `antd primary button is unstyled over HTTPS: ${JSON.stringify(primaryStyle)}`);
+    assert(primaryStyle.borderRadius === '8px', `antd primary button lost the theme radius over HTTPS: ${JSON.stringify(primaryStyle)}`);
+    assert(primaryStyle.height === '36px', `antd primary button lost the theme control height over HTTPS: ${JSON.stringify(primaryStyle)}`);
+    const cardPadding = await page
+      .locator('.ant-card-body')
+      .first()
+      .evaluate((element) => globalThis.getComputedStyle(element).padding);
+    assert(cardPadding === '20px', `antd card lost the theme padding over HTTPS: ${cardPadding}`);
+
+    await page.getByLabel('Email').fill(adminEmail);
+    await page.getByLabel('Password').fill(adminPassword);
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await page.getByRole('heading', { name: 'Projects', level: 1 }).waitFor({ timeout: 30_000 });
+    const projectsButtonStyle = await page
+      .locator('.ant-btn-primary')
+      .first()
+      .evaluate((element) => globalThis.getComputedStyle(element).borderRadius);
+    assert(projectsButtonStyle === '8px', `antd button on the projects page is unstyled over HTTPS: radius ${projectsButtonStyle}`);
+
+    assert(cspErrors.length === 0, `browser reported CSP violations over HTTPS:\n${cspErrors.join('\n')}`);
+    console.log('Production HTTPS browser check passed: Ant Design styles applied on login and projects, no CSP violations');
+  } finally {
+    await browser.close();
+  }
 
   console.log('Production HTTPS smoke passed:');
   console.log(`- ${origin}/health/ready -> 200 through the TLS proxy`);

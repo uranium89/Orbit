@@ -7,7 +7,8 @@
  * with an isolated XDG_CONFIG_HOME. It inspects the live renderer over the
  * Chrome DevTools Protocol instead of adding test hooks to production code:
  *
- * - the window really loaded the loopback UI origin and rendered the app;
+ * - the window really loaded the loopback UI origin and rendered the app,
+ *   including Ant Design's runtime CSS-in-JS styles;
  * - the renderer has no require/process/module and only the three-method
  *   orbitDesktop bridge, and no secret from settings.json is visible to it;
  * - the proxied API is reachable from the renderer, and the backend reports
@@ -125,6 +126,13 @@ const PROBE_EXPRESSION = `(async () => {
     origin: location.origin,
     title: document.title,
     rootChildren: document.getElementById('root')?.children.length ?? 0,
+    appFont: document.querySelector('.ant-app') ? getComputedStyle(document.querySelector('.ant-app')).fontFamily : null,
+    primaryButton: (() => {
+      const element = document.querySelector('.ant-btn-primary');
+      if (!element) return null;
+      const style = getComputedStyle(element);
+      return { backgroundColor: style.backgroundColor, borderRadius: style.borderRadius, height: style.height };
+    })(),
     bodyText: (document.body?.innerText ?? '').slice(0, 500),
     requireType: typeof require,
     processType: typeof process,
@@ -139,7 +147,7 @@ const PROBE_EXPRESSION = `(async () => {
 async function waitForProbe(cdp, { timeoutMs = 90_000 } = {}) {
   const deadline = Date.now() + timeoutMs;
   let probe = await evaluate(cdp, PROBE_EXPRESSION);
-  while (Date.now() < deadline && !(probe.rootChildren > 0 && probe.status?.phase === 'ready')) {
+  while (Date.now() < deadline && !(probe.rootChildren > 0 && probe.status?.phase === 'ready' && probe.primaryButton)) {
     await new Promise((done) => setTimeout(done, 500));
     probe = await evaluate(cdp, PROBE_EXPRESSION);
   }
@@ -241,6 +249,11 @@ try {
 
       assert(/^http:\/\/127\.0\.0\.1:\d+$/.test(probe.origin), `window did not load the loopback UI origin: ${probe.href}`);
       assert(probe.rootChildren > 0, 'the renderer did not render the Orbit UI');
+      assert(/system-ui/.test(probe.appFont ?? ''), `the renderer blocked Ant Design runtime styles (font: ${probe.appFont})`);
+      assert(
+        probe.primaryButton?.borderRadius === '8px' && probe.primaryButton?.height === '36px',
+        `the renderer blocked Ant Design runtime styles (button: ${JSON.stringify(probe.primaryButton)})`,
+      );
       assert(probe.requireType === 'undefined', `renderer exposes require (${probe.requireType})`);
       assert(probe.processType === 'undefined', `renderer exposes process (${probe.processType})`);
       assert(probe.moduleType === 'undefined', `renderer exposes module (${probe.moduleType})`);

@@ -1,19 +1,29 @@
+import { Tag } from 'antd';
+
+/**
+ * One place that maps Orbit statuses onto Ant Design Tag presets. The `badge`
+ * class is the stable hook used by browser tests and the release evidence.
+ */
 const tones: Record<string, string> = {
-  QUEUED: 'neutral',
-  RUNNING: 'active',
-  TESTING: 'active',
-  AWAITING_APPROVAL: 'attention',
-  MERGING: 'active',
+  QUEUED: 'default',
+  RUNNING: 'processing',
+  TESTING: 'processing',
+  AWAITING_APPROVAL: 'warning',
+  MERGING: 'processing',
   MERGED: 'success',
-  FAILED: 'danger',
+  FAILED: 'error',
   passed: 'success',
-  failed: 'danger',
-  pending: 'neutral',
+  failed: 'error',
+  pending: 'default',
   approved: 'success',
-  rejected: 'danger',
+  rejected: 'error',
 };
 
 export function StatusBadge({ status }: { status: string }) {
-  const tone = tones[status] ?? 'neutral';
-  return <span className={`badge badge-${tone}`}>{status.replaceAll('_', ' ').toLowerCase()}</span>;
+  const tone = tones[status] ?? 'default';
+  return (
+    <Tag className="badge" color={tone}>
+      {status.replaceAll('_', ' ').toLowerCase()}
+    </Tag>
+  );
 }

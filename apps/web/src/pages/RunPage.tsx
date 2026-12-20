@@ -1,4 +1,21 @@
 import type { RunEventDto, RunTransitionDto } from '@orbit/contracts';
+import { ReloadOutlined } from '@ant-design/icons';
+import {
+  Alert,
+  App as AntApp,
+  Badge,
+  Button,
+  Card,
+  Checkbox,
+  Descriptions,
+  Empty,
+  Flex,
+  Result,
+  Skeleton,
+  Timeline,
+  Typography,
+  theme as antdTheme,
+} from 'antd';
 import { useState } from 'react';
 
 import { api, errorMessage } from '../api';
@@ -16,11 +33,18 @@ const connectionLabels: Record<ConnectionState, string> = {
   ended: 'Run finished, updates stopped',
 };
 
+const connectionBadge: Record<ConnectionState, 'success' | 'processing' | 'default' | 'error' | 'warning'> = {
+  connecting: 'processing',
+  live: 'success',
+  reconnecting: 'warning',
+  paused: 'default',
+  ended: 'default',
+};
+
 function ConnectionStatus({ connection }: { connection: ConnectionState }) {
   return (
-    <span className={`connection connection-${connection}`}>
-      <span className="connection-dot" aria-hidden="true" />
-      {connectionLabels[connection]}
+    <span className="connection">
+      <Badge status={connectionBadge[connection]} text={connectionLabels[connection]} />
     </span>
   );
 }
@@ -37,6 +61,8 @@ function retryEvent(events: RunEventDto[]): RunEventDto | undefined {
 }
 
 export function RunPage({ runId, currentUserId }: { runId: string; currentUserId: string }) {
+  const { token } = antdTheme.useToken();
+  const { message } = AntApp.useApp();
   const feed = useRunFeed(runId);
   const [pending, setPending] = useState<'approve' | 'merge' | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -52,6 +78,7 @@ export function RunPage({ runId, currentUserId }: { runId: string; currentUserId
     try {
       if (kind === 'approve') await api.approve(runId, run.commitSha);
       else await api.merge(runId, run.commitSha);
+      message.success(kind === 'approve' ? 'Approval recorded.' : 'Merge requested.');
       setMergeAcknowledged(false);
       feed.refresh();
     } catch (cause) {
@@ -65,26 +92,38 @@ export function RunPage({ runId, currentUserId }: { runId: string; currentUserId
   if (!run) {
     return (
       <section aria-labelledby="run-title">
-        <h1 id="run-title">Run</h1>
+        <Typography.Title level={1} id="run-title">
+          Run
+        </Typography.Title>
         {feed.accessDenied ? (
-          <div className="panel">
-            <h2>You do not have access to this run</h2>
-            <p className="muted">Ask a project owner for access, or open a project you belong to.</p>
-            <a href="#/projects">Back to projects</a>
-          </div>
+          <Result
+            status="403"
+            title="You do not have access to this run"
+            subTitle="Ask a project owner for access, or open a project you belong to."
+            extra={
+              <Button type="primary" href="#/projects">
+                Back to projects
+              </Button>
+            }
+          />
         ) : feed.error ? (
-          <div className="panel">
-            <p className="form-error" role="alert">
-              {feed.error}
-            </p>
-            <button className="secondary" onClick={feed.refresh}>
-              Try again
-            </button>
-          </div>
+          <Alert
+            type="error"
+            showIcon
+            title={feed.error}
+            action={
+              <Button size="small" icon={<ReloadOutlined />} onClick={feed.refresh}>
+                Try again
+              </Button>
+            }
+          />
         ) : (
-          <p className="muted" role="status">
-            Loading run evidence…
-          </p>
+          <Card role="status" aria-live="polite">
+            <Flex align="center" gap="middle">
+              <Skeleton.Button active />
+              <Typography.Text>Loading run evidence…</Typography.Text>
+            </Flex>
+          </Card>
         )}
       </section>
     );
@@ -110,192 +149,263 @@ export function RunPage({ runId, currentUserId }: { runId: string; currentUserId
   if (!awaiting) mergeBlockers.push('The run is not awaiting approval.');
   if (!run.commitSha) mergeBlockers.push('No exact proposed commit is recorded yet.');
 
+  const blockers = [...new Set([...approvalBlockers, ...mergeBlockers])];
   const retry = retryEvent(feed.events);
   const lastStatus = `${run.status.replaceAll('_', ' ')} · attempt ${run.attempt} of ${run.maxAttempts}`;
 
   return (
     <section aria-labelledby="run-title">
-      <header className="page-head">
-        <a className="back-link" href={`#/projects/${run.projectId}`}>
-          Back to project
-        </a>
-        <h1 id="run-title">
-          Run <span className="mono">{run.id.slice(0, 8)}</span>
-        </h1>
-        <p className="run-meta">
-          <StatusBadge status={run.status} />
-          <span className="muted">{run.branchName}</span>
-          <span className="muted">
-            attempt {run.attempt} of {run.maxAttempts}
-          </span>
-          <span className="muted">updated {formatDate(run.updatedAt)}</span>
-          <ConnectionStatus connection={feed.connection} />
-        </p>
-        <p className="sr-only" role="status" aria-live="polite">
-          {lastStatus}
-        </p>
-      </header>
+      <a href={`#/projects/${run.projectId}`}>← Back to project</a>
+      <Typography.Title level={1} id="run-title">
+        Run <Typography.Text code>{run.id.slice(0, 8)}</Typography.Text>
+      </Typography.Title>
+      <Flex className="run-meta" align="center" gap="small" wrap style={{ marginBottom: token.margin }}>
+        <StatusBadge status={run.status} />
+        <Typography.Text type="secondary">{run.branchName}</Typography.Text>
+        <Typography.Text type="secondary">
+          attempt {run.attempt} of {run.maxAttempts}
+        </Typography.Text>
+        <Typography.Text type="secondary">updated {formatDate(run.updatedAt)}</Typography.Text>
+        <ConnectionStatus connection={feed.connection} />
+      </Flex>
+      <p className="sr-only" role="status" aria-live="polite">
+        {lastStatus}
+      </p>
 
       {feed.connection === 'reconnecting' && (
-        <div className="panel">
-          <p className="form-error" role="alert">
-            Live updates are reconnecting: {feed.error ?? 'the API did not answer.'} The last known state stays visible.
-          </p>
-          <button className="secondary" onClick={feed.refresh}>
-            Retry now
-          </button>
-        </div>
+        <Alert
+          type="warning"
+          showIcon
+          title={`Live updates are reconnecting: ${feed.error ?? 'the API did not answer.'} The last known state stays visible.`}
+          style={{ marginBottom: token.margin }}
+          action={
+            <Button size="small" icon={<ReloadOutlined />} onClick={feed.refresh}>
+              Retry now
+            </Button>
+          }
+        />
       )}
       {feed.accessDenied && (
-        <p className="form-error" role="alert">
-          This run is no longer available to your account. <a href="#/projects">Back to projects</a>
-        </p>
+        <Alert
+          type="error"
+          showIcon
+          title="This run is no longer available to your account."
+          action={
+            <Button size="small" href="#/projects">
+              Back to projects
+            </Button>
+          }
+          style={{ marginBottom: token.margin }}
+        />
       )}
-      {actionError && (
-        <p className="form-error" role="alert">
-          {actionError}
-        </p>
-      )}
-      {run.error && (
-        <p className="form-error" role="alert">
-          Run error: {run.error}
-        </p>
-      )}
+      {actionError && <Alert type="error" showIcon title={actionError} style={{ marginBottom: token.margin }} />}
+      {run.error && <Alert type="error" showIcon title={`Run error: ${run.error}`} style={{ marginBottom: token.margin }} />}
 
       {(retry || run.attempt > 1) && (
-        <p className="notice">
-          {run.status === 'FAILED' ? 'Retries are exhausted for this run.' : 'This run was retried.'} Attempt {run.attempt} of {run.maxAttempts}.
-          {retry?.payload.message ? ` ${String(retry.payload.message)}` : ''}
-        </p>
+        <Alert
+          type="info"
+          showIcon
+          title={`${run.status === 'FAILED' ? 'Retries are exhausted for this run.' : 'This run was retried.'} Attempt ${run.attempt} of ${run.maxAttempts}.`}
+          description={retry?.payload.message ? String(retry.payload.message) : undefined}
+          style={{ marginBottom: token.margin }}
+        />
       )}
 
-      <section className="panel" aria-labelledby="merge-title">
-        <h2 id="merge-title">Approval and merge</h2>
-        <dl className="evidence-facts">
-          <div>
-            <dt>Proposed commit</dt>
-            <dd className="mono" title={run.commitSha ?? undefined}>
-              {shortSha(run.commitSha)}
-            </dd>
-          </div>
-          <div>
-            <dt>Reviewed base</dt>
-            <dd className="mono" title={run.baseCommitSha ?? undefined}>
-              {shortSha(run.baseCommitSha)}
-            </dd>
-          </div>
-          <div>
-            <dt>Merged commit</dt>
-            <dd className="mono" title={run.mergedCommitSha ?? undefined}>
-              {shortSha(run.mergedCommitSha)}
-            </dd>
-          </div>
-          <div>
-            <dt>Quality gates</dt>
-            <dd>{gatesPassed ? 'all passed' : 'not all passed'}</dd>
-          </div>
-          <div>
-            <dt>Independent review</dt>
-            <dd>{run.reviewStatus}</dd>
-          </div>
-          <div>
-            <dt>Human approval</dt>
-            <dd>{run.humanApproval ? `${run.humanApproval.userId.slice(0, 8)} at ${formatDate(run.humanApproval.approvedAt)}` : 'none yet'}</dd>
-          </div>
-        </dl>
+      <Card
+        title={
+          <Typography.Title level={2} style={{ margin: 0 }}>
+            Approval and merge
+          </Typography.Title>
+        }
+        style={{ marginBottom: token.margin }}
+      >
+        <Descriptions
+          column={{ xs: 1, sm: 1, md: 2 }}
+          items={[
+            {
+              key: 'commit',
+              label: 'Proposed commit',
+              children: (
+                <Typography.Text code title={run.commitSha ?? 'Not recorded'}>
+                  {shortSha(run.commitSha)}
+                </Typography.Text>
+              ),
+            },
+            {
+              key: 'base',
+              label: 'Reviewed base',
+              children: (
+                <Typography.Text code title={run.baseCommitSha ?? 'Not recorded'}>
+                  {shortSha(run.baseCommitSha)}
+                </Typography.Text>
+              ),
+            },
+            {
+              key: 'merged',
+              label: 'Merged commit',
+              children: (
+                <Typography.Text code title={run.mergedCommitSha ?? 'Not recorded'}>
+                  {shortSha(run.mergedCommitSha)}
+                </Typography.Text>
+              ),
+            },
+            { key: 'gates', label: 'Quality gates', children: gatesPassed ? 'all passed' : 'not all passed' },
+            { key: 'review', label: 'Independent review', children: run.reviewStatus },
+            {
+              key: 'human',
+              label: 'Human approval',
+              children: run.humanApproval ? `${run.humanApproval.userId.slice(0, 8)} at ${formatDate(run.humanApproval.approvedAt)}` : 'none yet',
+            },
+          ]}
+        />
 
-        <div className="notice">
-          <strong>What approval does:</strong> it records your user id against exactly commit {shortSha(run.commitSha)}. It does not merge or push anything.{' '}
-          <strong>What merge does:</strong> it is a separate action available only to the approving user, re-checks the reviewed base and the proposed commit,
-          then pushes that exact commit to the project default branch. If the branch or base changed, the approval is stale and the merge is refused. Review the
-          exact diff below first.
-        </div>
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: token.margin }}
+          title={
+            <>
+              <strong>What approval does:</strong> it records your user id against exactly commit {shortSha(run.commitSha)}. It does not merge or push anything.{' '}
+              <strong>What merge does:</strong> it is a separate action available only to the approving user, re-checks the reviewed base and the proposed
+              commit, then pushes that exact commit to the project default branch. If the branch or base changed, the approval is stale and the merge is
+              refused. Review the exact diff below first.
+            </>
+          }
+        />
 
-        {(approvalBlockers.length > 0 || mergeBlockers.length > 0) && (
-          <ul className="blockers" id="approval-blockers">
-            {[...new Set([...approvalBlockers, ...mergeBlockers])].map((blocker) => (
-              <li key={blocker}>{blocker}</li>
-            ))}
-          </ul>
+        {blockers.length > 0 && (
+          <Alert
+            type="warning"
+            showIcon
+            title="Before you can approve or merge"
+            description={
+              <ul className="blockers" id="approval-blockers">
+                {blockers.map((blocker) => (
+                  <li key={blocker}>{blocker}</li>
+                ))}
+              </ul>
+            }
+            style={{ marginBottom: token.margin }}
+          />
         )}
 
-        <div className="actions">
-          <button className="primary" onClick={() => void act('approve')} disabled={!canApprove || pending !== null} aria-describedby="approval-blockers">
-            {pending === 'approve' ? 'Recording approval…' : `Approve commit ${shortSha(run.commitSha)}`}
-          </button>
+        <Flex gap="small" wrap>
+          <Button
+            type="primary"
+            onClick={() => void act('approve')}
+            disabled={!canApprove || pending !== null}
+            loading={pending === 'approve'}
+            aria-describedby={blockers.length > 0 ? 'approval-blockers' : undefined}
+          >
+            Approve commit {shortSha(run.commitSha)}
+          </Button>
           {approvedByMe && (
-            <button className="primary" onClick={() => void act('merge')} disabled={!canMerge || !mergeAcknowledged || pending !== null}>
-              {pending === 'merge' ? 'Merging…' : 'Merge and push approved commit'}
-            </button>
+            <Button
+              type="primary"
+              danger
+              onClick={() => void act('merge')}
+              disabled={!canMerge || !mergeAcknowledged || pending !== null}
+              loading={pending === 'merge'}
+            >
+              Merge and push approved commit
+            </Button>
           )}
-        </div>
+        </Flex>
 
         {approvedByMe && canMerge && (
-          <label className="confirm">
-            <input type="checkbox" checked={mergeAcknowledged} onChange={(event) => setMergeAcknowledged(event.target.checked)} />
-            <span>I understand merging pushes this exact commit to the project default branch and cannot be undone from Orbit.</span>
-          </label>
+          <Checkbox checked={mergeAcknowledged} onChange={(event) => setMergeAcknowledged(event.target.checked)} style={{ marginTop: token.margin }}>
+            I understand merging pushes this exact commit to the project default branch and cannot be undone from Orbit.
+          </Checkbox>
         )}
-      </section>
+      </Card>
 
-      <section className="panel" aria-labelledby="gates-title">
-        <h2 id="gates-title">Quality gates</h2>
+      <Card
+        title={
+          <Typography.Title level={2} style={{ margin: 0 }}>
+            Quality gates
+          </Typography.Title>
+        }
+        style={{ marginBottom: token.margin }}
+      >
         {evidence === null || evidence.gates.length === 0 ? (
-          <p className="muted">No gate results have been recorded yet.</p>
+          <Typography.Text type="secondary">No gate results have been recorded yet.</Typography.Text>
         ) : (
           <ul className="gate-list">
             {evidence.gates.map((gate) => (
               <li key={gate.id}>
-                <div className="gate-head">
-                  <span className="mono">{gate.id}</span>
+                <Flex className="gate-head" align="center" justify="space-between" gap="small" wrap>
+                  <Typography.Text code>{gate.id}</Typography.Text>
                   <StatusBadge status={gate.status} />
-                </div>
+                </Flex>
                 <pre className="payload">{gate.output || 'No output.'}</pre>
               </li>
             ))}
           </ul>
         )}
-      </section>
+      </Card>
 
-      <section className="panel" aria-labelledby="review-title">
-        <h2 id="review-title">Review evidence</h2>
-        <p>
-          <StatusBadge status={evidence?.review.status ?? run.reviewStatus} />{' '}
-          <span className="muted">by {evidence?.review.reviewer ?? 'orbit-independent-reviewer-v1'}</span>
-        </p>
-        <p>{evidence?.review.summary || 'No review summary recorded.'}</p>
-      </section>
+      <Card
+        title={
+          <Typography.Title level={2} style={{ margin: 0 }}>
+            Review evidence
+          </Typography.Title>
+        }
+        style={{ marginBottom: token.margin }}
+      >
+        <Flex align="center" gap="small" wrap>
+          <StatusBadge status={evidence?.review.status ?? run.reviewStatus} />
+          <Typography.Text type="secondary">by {evidence?.review.reviewer ?? 'orbit-independent-reviewer-v1'}</Typography.Text>
+        </Flex>
+        <Typography.Paragraph style={{ marginTop: token.marginXS }}>{evidence?.review.summary || 'No review summary recorded.'}</Typography.Paragraph>
+      </Card>
 
-      <section className="panel" aria-labelledby="diff-title">
-        <h2 id="diff-title">Exact proposed diff</h2>
-        <p className="muted mono">{evidence?.diffStat || 'No diff stat captured.'}</p>
+      <Card
+        title={
+          <Typography.Title level={2} style={{ margin: 0 }}>
+            Exact proposed diff
+          </Typography.Title>
+        }
+        style={{ marginBottom: token.margin }}
+      >
+        <Typography.Text code style={{ display: 'block', marginBottom: token.marginXS }}>
+          {evidence?.diffStat || 'No diff stat captured.'}
+        </Typography.Text>
         <DiffView diff={evidence?.diff ?? ''} />
-      </section>
+      </Card>
 
-      <section className="panel" aria-labelledby="transitions-title">
-        <h2 id="transitions-title">Run history</h2>
+      <Card
+        title={
+          <Typography.Title level={2} style={{ margin: 0 }}>
+            Run history
+          </Typography.Title>
+        }
+        style={{ marginBottom: token.margin }}
+      >
         {feed.transitions.length === 0 ? (
-          <p className="muted">No status transitions have been recorded yet.</p>
+          <Empty description="No status transitions have been recorded yet." />
         ) : (
-          <ol className="transition-list">
-            {feed.transitions.map((transition, index) => (
-              <li key={`${transition.createdAt}-${index}`}>
-                <div className="gate-head">
-                  <span>
-                    <span className="muted">{transition.fromStatus ?? 'start'}</span>
-                    {' → '}
-                    <strong>{transition.toStatus}</strong>
-                  </span>
-                  <span className="muted">{formatDate(transition.createdAt)}</span>
+          <Timeline
+            items={feed.transitions.map((transition, index) => ({
+              key: `${transition.createdAt}-${index}`,
+              children: (
+                <div>
+                  <Flex className="gate-head" align="center" justify="space-between" gap="small" wrap>
+                    <span>
+                      <Typography.Text type="secondary">{transition.fromStatus ?? 'start'}</Typography.Text>
+                      {' → '}
+                      <Typography.Text strong>{transition.toStatus}</Typography.Text>
+                    </span>
+                    <Typography.Text type="secondary">{formatDate(transition.createdAt)}</Typography.Text>
+                  </Flex>
+                  <Typography.Text type="secondary">
+                    {transition.cause} · attempt {transition.attempt} · {transitionSummary(transition)}
+                  </Typography.Text>
                 </div>
-                <p className="muted">
-                  {transition.cause} · attempt {transition.attempt} · {transitionSummary(transition)}
-                </p>
-              </li>
-            ))}
-          </ol>
+              ),
+            }))}
+          />
         )}
-      </section>
+      </Card>
 
       <EventTimeline events={feed.events} />
     </section>

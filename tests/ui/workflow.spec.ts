@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
+import { expectAntdStyled, watchCspViolations } from './antd-style';
 import { createProject, createStory, dispatchStory, expectNoHorizontalOverflow, login, uniqueName, waitForApproval } from './flow';
 
 /** The subset of the API the browser run record keeps: ids, statuses and the exact diff. */
@@ -30,6 +31,7 @@ function writeBrowserRecord(project: string, record: Record<string, unknown>): v
 }
 
 test('a person can go from login to an approved and merged run', async ({ page, isMobile }, testInfo) => {
+  const cspViolations = watchCspViolations(page);
   await login(page);
 
   // Keyboard operation: the skip link is the first stop and moves focus to main.
@@ -61,6 +63,9 @@ test('a person can go from login to an approved and merged run', async ({ page, 
   await expect(page.locator('.connection')).toContainText(/live updates|connecting/i);
   await expect(page.getByRole('heading', { name: 'Timeline' })).toBeVisible();
   await waitForApproval(page);
+  // The run page keeps its Ant Design styling (cards, buttons, badges) while the
+  // live evidence stream updates; a blocked CSS-in-JS runtime would fail here.
+  await expectAntdStyled(page, 'run awaiting approval');
 
   // Evidence is inspectable before approval.
   await expect(page.locator('.gate-list li').filter({ hasText: 'tests' }).locator('.badge')).toHaveText('passed');
@@ -128,4 +133,6 @@ test('a person can go from login to an approved and merged run', async ({ page, 
   // The project run list reflects the merged run.
   await page.getByRole('link', { name: 'Back to project' }).click();
   await expect(page.locator('.run-list')).toContainText('merged');
+
+  expect(cspViolations, `the browser blocked styles or other resources:\n${cspViolations.join('\n')}`).toEqual([]);
 });
