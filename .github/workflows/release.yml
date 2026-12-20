@@ -1,0 +1,236 @@
+name: Release candidate
+
+# Builds, manifests, drills and (only for a vX.Y.Z-rc.N tag) prereleases the
+# exact artifacts reviewed in the release commit. A stable release is never
+# published here: the tag must be a release candidate and `gh release create`
+# is always `--prerelease`.
+on:
+  push:
+    tags: ['v*.*.*-rc.*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version already in package.json (a dry candidate build; no bump)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  checks: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CI: 'true'
+  NODE_VERSION: '24'
+
+jobs:
+  gate:
+    name: release gate (version, ci-required, static)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - name: Resolve and validate the release version
+        id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            version="${GITHUB_REF_NAME#v}"
+          else
+            version="$INPUT_VERSION"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          package=$(node -p "require('./package.json').version")
+          echo "package.json=$package release=$version"
+          test -n "$version"
+          test "$version" = "$package"
+          case "$version" in
+            *-rc.*) ;;
+            *) echo "::error::Only release candidates (-rc.N) are supported by this workflow."; exit 1 ;;
+          esac
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            test "v$version" = "$GITHUB_REF_NAME"
+          fi
+      - name: Require a green ci-required check on this exact commit
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          conclusion=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/check-runs?per_page=100" \
+            --jq '[.check_runs[] | select(.name == "ci-required")] | sort_by(.completed_at) | last | .conclusion // "missing"')
+          echo "ci-required: $conclusion"
+          test "$conclusion" = "success"
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run format:check
+
+  images:
+    name: container images (immutable archive)
+    needs: gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - name: Build and export the release images
+        run: npm run release:images
+      - name: Upload the image archive and image ids
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-images-${{ needs.gate.outputs.version }}
+          path: |
+            release/
+            reports/release-images.json
+          if-no-files-found: error
+          retention-days: 90
+
+  desktop:
+    name: desktop artifact (AppImage / deb)
+    needs: gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - name: Install the Electron runtime libraries and xvfb
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb libnss3 libgbm1 libxss1 libxtst6 libnotify4 libdrm2 libxkbcommon0
+          sudo apt-get install -y libgtk-3-0t64 libasound2t64 libatspi2.0-0t64 libcups2t64 || sudo apt-get install -y libgtk-3-0 libasound2 libatspi2.0-0 libcups2
+      - name: Build web assets and desktop bundles
+        run: npm run build -w @orbit/web && npm run build -w @orbit/desktop
+      - name: Install the Electron binary
+        run: node node_modules/electron/install.js
+      - name: Package AppImage and deb
+        run: npm run package -w @orbit/desktop
+      - name: Inspect packaged contents and write SHA256SUMS
+        run: node scripts/desktop-artifact.mjs
+      - name: Packaged AppImage window smoke under xvfb (full workflow)
+        run: |
+          cd "$GITHUB_WORKSPACE/apps/desktop/release"
+          ./Orbit-*.AppImage --appimage-extract
+          cd "$GITHUB_WORKSPACE"
+          xvfb-run -a env ORBIT_DESKTOP_WINDOW_TARGET="$GITHUB_WORKSPACE/apps/desktop/release/squashfs-root/AppRun" ORBIT_DESKTOP_WINDOW_WORKFLOW=1 node scripts/desktop-window-smoke.mjs
+      - name: Upload the desktop release artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-linux-release-${{ needs.gate.outputs.version }}
+          path: |
+            apps/desktop/release/*.AppImage
+            apps/desktop/release/*.deb
+            apps/desktop/release/SHA256SUMS
+            reports/desktop-artifact.json
+          if-no-files-found: error
+          retention-days: 90
+
+  candidate:
+    name: manifest, checksums and release notes
+    needs: [gate, images, desktop]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-images-${{ needs.gate.outputs.version }}
+          path: .
+      - uses: actions/download-artifact@v4
+        with:
+          name: desktop-linux-release-${{ needs.gate.outputs.version }}
+          path: .
+      - name: Assemble MANIFEST.json, SHA256SUMS and reproducible release notes
+        run: node scripts/release.mjs manifest
+      - name: Verify checksums and provenance
+        run: |
+          (cd release && sha256sum -c SHA256SUMS)
+          node scripts/release.mjs verify
+      - name: Upload the release candidate bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-candidate-${{ needs.gate.outputs.version }}
+          path: release/
+          if-no-files-found: error
+          retention-days: 90
+
+  fresh-host:
+    name: fresh-host drill from artifacts
+    needs: [gate, candidate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-candidate-${{ needs.gate.outputs.version }}
+          path: release
+      - name: Install the exact release artifact in a clean host directory
+        run: node scripts/release-drill.mjs --restore
+      - name: Upload the drill report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-drill-${{ needs.gate.outputs.version }}
+          path: reports/release-drill.json
+          if-no-files-found: ignore
+          retention-days: 90
+
+  publish:
+    name: publish the prerelease (manual environment approval)
+    needs: [gate, fresh-host]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Requires a reviewer on the `release-candidate` environment. This is the
+    # only job with write access, and it only ever creates a prerelease.
+    environment: release-candidate
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-candidate-${{ needs.gate.outputs.version }}
+          path: release
+      - name: Guard against a stable release
+        env:
+          VERSION: ${{ needs.gate.outputs.version }}
+        run: |
+          case "$VERSION" in
+            *-rc.*) ;;
+            *) echo "::error::Refusing to publish a non-candidate version."; exit 1 ;;
+          esac
+      - name: Create the GitHub prerelease
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.gate.outputs.version }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" release/* \
+            --verify-tag \
+            --prerelease \
+            --title "Orbit ${VERSION} (release candidate)" \
+            --notes-file release/release-notes.md

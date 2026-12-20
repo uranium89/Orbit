@@ -21,9 +21,16 @@ SHA256SUMS
 desktop-artifact.json     # packaged-contents inspection + checksums
 ```
 
+The blocking release-candidate workflow rebuilds these installers and includes
+them in the `release-candidate-<version>` bundle (with the container images,
+`MANIFEST.json`, `SHA256SUMS` and release notes) after running the packaged
+AppImage window workflow under `xvfb`. Both artifacts are protected by
+SHA-256 checksums and the recorded source provenance, not by a cryptographic
+signature: no signing credential is configured.
+
 Download it from the workflow run (Actions -> run -> Artifacts) or, once a
-release exists, from its assets. Artifacts are kept for 14 days; attach them to
-a GitHub release to keep them:
+release exists, from its assets. Artifacts are kept for 14 days in CI and 90
+days in the release workflow; attach them to a GitHub release to keep them:
 
 ```sh
 gh release upload v<version> Orbit-<version>-x86_64.AppImage Orbit-<version>-amd64.deb SHA256SUMS

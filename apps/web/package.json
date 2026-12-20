@@ -1,6 +1,6 @@
 {
   "name": "@orbit/web",
-  "version": "0.1.0",
+  "version": "0.1.0-rc.2",
   "private": true,
   "type": "module",
   "scripts": {
@@ -9,7 +9,7 @@
     "preview": "vite preview --host 0.0.0.0"
   },
   "dependencies": {
-    "@orbit/contracts": "0.1.0",
+    "@orbit/contracts": "0.1.0-rc.2",
     "lucide-react": "^0.577.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
