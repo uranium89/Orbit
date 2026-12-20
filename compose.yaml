@@ -1,3 +1,9 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: '10m'
+    max-file: '5'
+
 services:
   postgres:
     image: postgres:18.1-alpine
@@ -17,7 +23,7 @@ services:
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
-
+    logging: *default-logging
   migrate:
     build:
       context: .
@@ -33,7 +39,7 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
-
+    logging: *default-logging
   api:
     build:
       context: .
@@ -72,7 +78,7 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
-
+    logging: *default-logging
   worker:
     build:
       context: .
@@ -119,6 +125,7 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
+    logging: *default-logging
 
   # Operator-only profile: backup, restore, upgrade and rollback. It is never
   # started by `docker compose up` and has no published port.
@@ -127,14 +134,22 @@ services:
       context: .
       dockerfile: Dockerfile.ops
     profiles: ['ops']
-    command: ['node', '-e', "console.log('Use: npm run db:backup|db:verify-backup|db:restore|db:upgrade|db:rollback')"]
+    command: ['node', '-e', "console.log('Use: npm run db:backup|db:verify-backup|db:restore|db:upgrade|db:rollback|ops:status|ops:alerts|ops:support-bundle')"]
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-orbit}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-orbit}
       ORBIT_REPOSITORY_ROOT: /data/repositories
       ORBIT_BACKUP_ROOT: /data/backups
+      ORBIT_SUPPORT_DIR: /data/support
+      ORBIT_DISK_PATHS: /data/repositories,/data/backups,/data/support
+      ORBIT_DEPLOYMENT_PROFILE: ${ORBIT_DEPLOYMENT_PROFILE:-development}
+      ORBIT_AGENT_MODE: ${ORBIT_AGENT_MODE:-fake}
+      ORBIT_FA_CREDENTIAL_ENV: ${ORBIT_FA_CREDENTIAL_ENV:-}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      ORBIT_TRUST_PROXY: ${ORBIT_TRUST_PROXY:-false}
     volumes:
       - repositories:/data/repositories
       - backups:/data/backups
+      - support:/data/support
     depends_on:
       postgres:
         condition: service_healthy
@@ -143,7 +158,7 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
-
+    logging: *default-logging
   web:
     build:
       context: .
@@ -163,8 +178,10 @@ services:
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
+    logging: *default-logging
 
 volumes:
   postgres-data:
   repositories:
   backups:
+  support:
