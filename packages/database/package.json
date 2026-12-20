@@ -1,6 +1,6 @@
 {
   "name": "@orbit/database",
-  "version": "0.1.0-rc.1",
+  "version": "0.1.0-rc.2",
   "private": true,
   "type": "module",
   "scripts": {
@@ -21,8 +21,8 @@
     }
   },
   "dependencies": {
-    "@orbit/contracts": "0.1.0-rc.1",
-    "@orbit/core": "0.1.0-rc.1",
+    "@orbit/contracts": "0.1.0-rc.2",
+    "@orbit/core": "0.1.0-rc.2",
     "pg": "^8.16.3"
   }
 }
