@@ -17,6 +17,8 @@ export interface TestStack {
   app: FastifyInstance;
   config: AppConfig;
   repositoryRoot: string;
+  /** PostgreSQL testcontainer id, for tools that must run inside the server image (pg_dump/pg_restore). */
+  containerId: string;
   login(email?: string, password?: string): Promise<string>;
   sessionFor(email: string): Promise<string>;
   close(): Promise<void>;
@@ -47,6 +49,7 @@ export async function startTestStack(): Promise<TestStack> {
     app,
     config,
     repositoryRoot,
+    containerId: container.getId(),
     async login(email = adminEmail, password = adminPassword) {
       const response = await app.inject({ method: 'POST', url: '/api/auth/login', payload: { email, password } });
       if (response.statusCode !== 200) throw new Error(`Login failed (${response.statusCode}): ${response.body}`);

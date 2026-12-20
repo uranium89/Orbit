@@ -6,7 +6,8 @@ Orbit is a strict TypeScript npm-workspaces monorepo. This foundation provides t
 
 For the complete fresh-host procedure (supported host, credentials, smoke, browser and release evidence) see
 [`docs/release-runbook.md`](./docs/release-runbook.md); the recorded milestone results are in
-[`docs/release-evidence.md`](./docs/release-evidence.md).
+[`docs/release-evidence.md`](./docs/release-evidence.md). Backup, restore, upgrade and rollback procedures are in
+[`docs/operations-runbook.md`](./docs/operations-runbook.md).
 
 - Linux with Docker Engine and Docker Compose v2
 - Node.js 22.19 or newer and npm (Node.js 24 is used in the containers)

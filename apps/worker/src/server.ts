@@ -70,6 +70,7 @@ while (running) {
       maxLineBytes: config.agentMaxLineBytes,
       maxFileBytes: config.agentMaxFileBytes,
       maxOpenFiles: config.agentMaxOpenFiles,
+      minFreeBytes: config.agentMinFreeBytes,
     });
     if (!claimed) await new Promise((resolve) => setTimeout(resolve, config.pollIntervalMs));
   } catch (error) {

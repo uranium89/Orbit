@@ -23,6 +23,7 @@ export default defineConfig({
         '**/server.ts',
         '**/index.ts',
         'packages/database/src/migrate.ts',
+        'packages/database/src/operations-cli.ts',
         // Electron entrypoints and process wiring need a display and a real
         // embedded PostgreSQL; scripts/desktop-smoke.mjs exercises them end to end.
         'apps/desktop/src/main.ts',

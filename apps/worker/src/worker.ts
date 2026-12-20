@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { parseOrbitConfig, type AgentRecord } from '@orbit/contracts';
 import { classifyAgentFailure, providerFailureFromRecords, redact, redactText, reviewEvidence, type QualityGate } from '@orbit/core';
-import { git, OrbitStore, type ClaimedRun } from '@orbit/database';
+import { assertDiskCapacity, git, OrbitStore, type ClaimedRun } from '@orbit/database';
 
 import type { AgentAdapter } from './agent.ts';
 import { executeAgent } from './agent.ts';
@@ -57,6 +57,7 @@ export interface AgentLimits {
   maxLineBytes?: number;
   maxFileBytes?: number;
   maxOpenFiles?: number;
+  minFreeBytes?: number;
 }
 
 async function executeClaim(
@@ -68,6 +69,8 @@ async function executeClaim(
   leaseSeconds: number,
   limits: AgentLimits = {},
 ): Promise<void> {
+  // Fail before cloning or invoking the agent when the host is nearly full.
+  if (limits.minFreeBytes !== undefined) await assertDiskCapacity(tmpdir(), limits.minFreeBytes);
   const workspace = await mkdtemp(resolve(tmpdir(), 'orbit-run-'));
   const secrets = secretValues();
   try {

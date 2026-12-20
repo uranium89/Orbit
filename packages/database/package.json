@@ -4,7 +4,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "migrate": "node src/migrate.ts"
+    "migrate": "node src/migrate.ts",
+    "backup": "node src/operations-cli.ts backup",
+    "restore": "node src/operations-cli.ts restore",
+    "verify-backup": "node src/operations-cli.ts verify",
+    "upgrade": "node src/operations-cli.ts upgrade",
+    "rollback": "node src/operations-cli.ts rollback"
   },
   "exports": {
     ".": {
