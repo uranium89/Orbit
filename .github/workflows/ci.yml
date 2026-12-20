@@ -225,6 +225,10 @@ jobs:
         run: npm run build -w @orbit/web && npm run build -w @orbit/desktop
       - name: 'Headless desktop smoke: full fake-agent workflow, upgrade restart, forced-crash recovery'
         run: node scripts/desktop-smoke.mjs --bundled --recovery
+      - name: Install the Electron binary
+        # The runner's npm script policy does not run Electron's install script,
+        # so download the binary explicitly before the window checks.
+        run: node node_modules/electron/install.js
       - name: Real Electron window smoke under xvfb (first run + upgrade, renderer isolation)
         run: |
           xvfb-run -a node_modules/electron/dist/electron --no-sandbox --version

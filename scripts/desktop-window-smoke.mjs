@@ -17,6 +17,7 @@
  * - a graceful quit stops embedded PostgreSQL and leaves no orphan process.
  */
 import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { createServer } from 'node:net';
@@ -30,6 +31,9 @@ const appPath = fileURLToPath(new URL('../apps/desktop', import.meta.url));
 const defaultElectron = fileURLToPath(new URL('../node_modules/electron/dist/electron', import.meta.url));
 const target = process.env.ORBIT_DESKTOP_WINDOW_TARGET;
 const executable = target ? resolve(target) : defaultElectron;
+if (!existsSync(executable)) {
+  throw new Error(`Electron is not installed at ${executable}. Run: node node_modules/electron/install.js`);
+}
 const runs = Number(process.env.ORBIT_DESKTOP_WINDOW_RUNS ?? '2');
 const useSandbox = process.env.ORBIT_DESKTOP_WINDOW_SANDBOX === '1';
 const workflowMode = process.env.ORBIT_DESKTOP_WINDOW_WORKFLOW === '1';
