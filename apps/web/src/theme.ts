@@ -94,6 +94,13 @@ export const lightTheme: ThemeConfig = {
       defaultBg: '#eef1f5',
       defaultColor: '#33404f',
     },
+    Menu: {
+      groupTitleColor: '#56616f',
+    },
+    Segmented: {
+      itemColor: '#56616f',
+      itemSelectedColor: '#1b2430',
+    },
   },
 };
 
@@ -173,6 +180,11 @@ export const darkTheme: ThemeConfig = {
       darkItemSelectedColor: '#cfe3ff',
       darkItemSelectedBg: 'rgba(110, 168, 255, 0.2)',
       darkGroupTitleColor: '#b3bdca',
+      groupTitleColor: '#b3bdca',
+    },
+    Segmented: {
+      itemColor: '#b3bdca',
+      itemSelectedColor: '#e8eef7',
     },
     Breadcrumb: {
       linkColor: '#9cc4ff',

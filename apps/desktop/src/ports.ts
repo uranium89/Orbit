@@ -18,20 +18,38 @@ export class PortUnavailableError extends Error {
 export type PortChecker = (port: number) => Promise<boolean>;
 
 const LOOPBACK = '127.0.0.1';
+const LOOPBACK_V6 = '::1';
 
-/** Resolves true when a TCP listener can bind the port on the loopback interface. */
-export function isPortFree(port: number, host = LOOPBACK): Promise<boolean> {
+type BindProbe = 'free' | 'in-use' | 'unavailable';
+
+/** Tries to bind one interface and distinguishes a taken port from a missing address family. */
+function probePort(port: number, host: string): Promise<BindProbe> {
   return new Promise((resolve, reject) => {
     const server = createServer();
     server.once('error', (error: NodeJS.ErrnoException) => {
-      if (error.code === 'EADDRINUSE' || error.code === 'EACCES') resolve(false);
+      if (error.code === 'EADDRINUSE' || error.code === 'EACCES') resolve('in-use');
+      else if (error.code === 'EADDRNOTAVAIL' || error.code === 'EAFNOSUPPORT') resolve('unavailable');
       else reject(error);
     });
     server.once('listening', () => {
-      server.close(() => resolve(true));
+      server.close(() => resolve('free'));
     });
     server.listen({ port, host, exclusive: true });
   });
+}
+
+/**
+ * Resolves true when a TCP listener can bind the port on the loopback
+ * interface. For IPv4 loopback the same port must also be free on IPv6
+ * loopback when the host has IPv6: PostgreSQL can listen on ::1 or on a
+ * dual-stack socket, so an IPv4-only probe could report a port as free that the
+ * embedded database then fails to bind.
+ */
+export async function isPortFree(port: number, host = LOOPBACK): Promise<boolean> {
+  if ((await probePort(port, host)) !== 'free') return false;
+  if (host !== LOOPBACK) return true;
+  // 'unavailable' means this host has no IPv6 loopback, so there is nothing to collide with.
+  return (await probePort(port, LOOPBACK_V6)) !== 'in-use';
 }
 
 /**
