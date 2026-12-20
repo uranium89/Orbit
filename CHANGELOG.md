@@ -2,6 +2,21 @@
 
 All notable changes to Orbit are documented here. Entries are generated from conventional commits by `npm run release:prepare`; the release notes are generated from the manifest by `npm run release:manifest`.
 
+## 0.1.0-rc.3 - 2026-12-20
+
+### Features
+
+- **web:** redesign the interface with Ant Design (#35) (287b19a)
+
+### Bug fixes
+
+- **release:** keep the changelog formatted and harden the artifact drill (#28) (5cabf1f)
+- **web:** allow Ant Design CSS-in-JS styles under CSP (#35) (f2ccda1)
+
+### Documentation
+
+- **release:** record the 0.1.0-rc.2 candidate evidence and test matrix (#28) (25df8b7)
+
 ## 0.1.0-rc.2 - 2026-12-20
 
 ### Bug fixes
