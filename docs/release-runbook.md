@@ -232,6 +232,11 @@ The release path uses the deterministic fake agent. Real `fa` runs are a separat
 activity: they are never part of CI or the release gate, and this runbook claims no live-model
 success. `fa` is the `pi` coding CLI (verified against 0.4.0).
 
+The release worker image does **not** include the `fa` executable (`command -v fa` returns nothing).
+To use real-agent mode with the packaged deployment, the operator must provide `fa` in the worker
+environment (for example a bind-mounted binary or a derived image) in addition to the credentials
+below. This is the F2 finding of the issue #29 rehearsal.
+
 ### Supported credential path
 
 Orbit supports **environment credentials only**, copied into the `fa` child by name. It does not
