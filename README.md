@@ -191,6 +191,17 @@ Web proxies `/health/*` and `/api/*` to API, so browser and smoke requests use t
 { "status": "ready", "database": "connected" }
 ```
 
+Detailed queue, worker, run, database and disk signals are deliberately not exposed on these unauthenticated endpoints. Use the operator CLI (the Compose `ops` profile has no published port):
+
+```sh
+npm run ops:status          # counts, oldest queued run, expired leases, retries, disk, alerts
+npm run ops:alerts          # exit 0 clear, 1 warning, 2 critical
+npm run ops:support-bundle  # redacted diagnostics for support
+```
+
+SLOs, alert thresholds, capacity, retention, failure modes and incident ownership are in
+[`docs/observability-runbook.md`](./docs/observability-runbook.md).
+
 Run the repository checks with:
 
 ```sh

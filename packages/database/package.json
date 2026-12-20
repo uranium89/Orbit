@@ -9,7 +9,10 @@
     "restore": "node src/operations-cli.ts restore",
     "verify-backup": "node src/operations-cli.ts verify",
     "upgrade": "node src/operations-cli.ts upgrade",
-    "rollback": "node src/operations-cli.ts rollback"
+    "rollback": "node src/operations-cli.ts rollback",
+    "status": "node src/observability-cli.ts status",
+    "alerts": "node src/observability-cli.ts alerts",
+    "support-bundle": "node src/observability-cli.ts support-bundle"
   },
   "exports": {
     ".": {

@@ -23,6 +23,18 @@ import {
 } from './records.ts';
 import type { RunEventDto, StoryDto as PublicStoryDto } from '@orbit/contracts';
 
+export interface RunSignalRow {
+  id: string;
+  status: string;
+  attempt: number;
+  maxAttempts: number;
+  createdAt: string;
+  updatedAt: string;
+  leaseOwner: string | null;
+  leaseUntil: string | null;
+  error: string | null;
+}
+
 export class OrbitStore {
   readonly pool: Pool;
 
@@ -36,6 +48,31 @@ export class OrbitStore {
 
   async ping(): Promise<void> {
     await this.pool.query('SELECT 1');
+  }
+
+  /** Bounded run metadata for operational signals; never story text, diffs or agent output. */
+  async listRunSignals(limit = 1_000): Promise<RunSignalRow[]> {
+    const result = await this.pool.query(
+      `SELECT id, status, attempt, max_attempts, created_at, updated_at, lease_owner, lease_until, error
+       FROM runs ORDER BY created_at DESC LIMIT $1`,
+      [Math.min(Math.max(limit, 1), 5_000)],
+    );
+    return result.rows.map((row: QueryResultRow) => ({
+      id: String(row.id),
+      status: String(row.status),
+      attempt: Number(row.attempt),
+      maxAttempts: Number(row.max_attempts),
+      createdAt: new Date(row.created_at as string | Date).toISOString(),
+      updatedAt: new Date(row.updated_at as string | Date).toISOString(),
+      leaseOwner: row.lease_owner ? String(row.lease_owner) : null,
+      leaseUntil: row.lease_until ? new Date(row.lease_until as string | Date).toISOString() : null,
+      error: row.error ? String(row.error) : null,
+    }));
+  }
+
+  async listSchemaMigrations(): Promise<string[]> {
+    const result = await this.pool.query('SELECT name FROM schema_migrations ORDER BY name');
+    return result.rows.map((row: QueryResultRow) => String(row.name));
   }
 
   async migrate(): Promise<void> {

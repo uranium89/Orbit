@@ -6,7 +6,8 @@ and the managed-repository volume.
 
 Targets and evidence are separated on purpose: the RPO/RTO values below are recovery objectives,
 not measured production guarantees. The automated drill results are recorded in
-[`TEST_PLAN.md`](../TEST_PLAN.md) (issue #24).
+[`TEST_PLAN.md`](../TEST_PLAN.md) (issue #24). Detection, alerting, support bundles and incident
+ownership are covered in [observability-runbook.md](./observability-runbook.md).
 
 ## Recovery objectives
 

@@ -47,7 +47,19 @@ export async function createApp(options: { config: AppConfig; logger: boolean; l
   const app = Fastify({
     logger: options.logger
       ? {
-          redact: { paths: ['req.headers.cookie', 'req.headers.authorization', 'res.headers.set-cookie'], censor: '[REDACTED]' },
+          redact: {
+            paths: [
+              'req.headers.cookie',
+              'req.headers.authorization',
+              'req.headers["x-api-key"]',
+              'req.headers["proxy-authorization"]',
+              'req.body.password',
+              'req.body.token',
+              'req.body.secret',
+              'res.headers["set-cookie"]',
+            ],
+            censor: '[REDACTED]',
+          },
           ...(options.logStream ? { stream: options.logStream } : {}),
         }
       : false,
@@ -60,6 +72,15 @@ export async function createApp(options: { config: AppConfig; logger: boolean; l
   const store = new OrbitStore(options.config.databaseUrl);
   app.decorate('orbitConfig', options.config);
   app.decorate('store', store);
+  app.log.info(
+    {
+      event: 'api.started',
+      deploymentProfile: options.config.deploymentProfile,
+      trustProxy: options.config.trustProxy,
+      cookieSecure: options.config.cookieSecure,
+    },
+    'API started',
+  );
   await app.register(cookie);
   await app.register(rateLimit, { global: false });
 
