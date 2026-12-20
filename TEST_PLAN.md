@@ -719,3 +719,51 @@ Real-artifact evidence:
 - `npm run typecheck`, `npm run lint` and `npm run format:check` pass.
 - CI now builds the ops image and runs the support-bundle permission/redaction check as part of the
   deployment job, so a fresh-volume regression fails the pipeline.
+
+## Issue #49: final beta candidate with the admin dashboard and release fixes
+
+Scope: cut `0.1.0-rc.4` after #40, #42, #43 and #44, rebuild every release artifact from reviewed
+main, and re-run the artifact-based and packaged-live acceptance without publishing a stable
+release. The release gate keeps the deterministic fake agent; the live `fa` run is recorded
+separately with the user-approved `opencode-go/subq-savant-1.4-free` model.
+
+| #   | Type              | Status | Command or artifact                                                                                           | Reason                                                                                                                                                                                              |
+| --- | ----------------- | ------ | ------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Unit tests        | run    | `npm run test:unit`                                                                                           | 17 files / 129 tests pass; the merge-policy regression suite is unchanged.                                                                                                                          |
+| 4   | Contract tests    | run    | `npm run test:contract`                                                                                       | 5 files / 36 tests pass; the release `fa` adapter contract is unchanged.                                                                                                                            |
+| 5   | Acceptance tests  | run    | `npm run test:acceptance`; `npm run release:drill -- --restore --upgrade`; `node scripts/live-acceptance.mjs` | Fake-agent acceptance against the artifact deployment, the fresh-directory release drill (acceptance, backup/verify, upgrade, restore) and a packaged live `fa` acceptance all pass.                |
+| 6   | Regression tests  | run    | `npm run release:verify`; `npm run test:ui`                                                                   | Manifest/checksum provenance matches final HEAD; both browser viewports complete login → approval → merge.                                                                                          |
+| 7   | Smoke tests       | run    | `npm run test:smoke`; `npm run verify:production-profile`; `npm run verify:production-smoke`                  | Artifact stack healthy with worker `fa` preflight 7/7; the HTTPS ingress passes with HSTS/CSP and a Secure cookie.                                                                                  |
+| 10  | Mutation tests    | run    | `npm run test:mutation`                                                                                       | 99.15% against the 80% break threshold.                                                                                                                                                             |
+| 12  | Static analysis   | run    | `npm run typecheck`                                                                                           | Strict TypeScript passes.                                                                                                                                                                           |
+| 13  | Lint tests        | run    | `npm run lint`; `npm run format:check`                                                                        | ESLint passes (3 pre-existing React hook warnings) and Prettier is clean.                                                                                                                           |
+| 14  | Coverage tests    | run    | `npm run test:coverage`                                                                                       | 86.82% statements, 90.82% lines, 77.15% branches, 84.36% functions.                                                                                                                                 |
+| 15  | Performance tests | run    | `npm run test:performance`                                                                                    | p95 upper bound 178 ms (limit 300), 0.00% errors (limit 1%), 1320.6 req/s.                                                                                                                          |
+| 17  | Usability tests   | skip   | none                                                                                                          | No moderated session; the automated browser and axe checks are the proxy (`RR-8`).                                                                                                                  |
+| 18  | UI/UX tests       | run    | `npm run test:ui`                                                                                             | 10 passed / 2 opt-in screenshots skipped on Chromium desktop + Pixel 7: dashboard drawer/focus, computed styles/CSP, stored-XSS, axe and full workflow.                                             |
+| 19  | Penetration tests | run    | `npm run test:security`; `tests/ui/security.spec.ts`                                                          | 6 files / 21 tests plus the browser stored-XSS regression on both viewports.                                                                                                                        |
+| 20  | Threat modeling   | run    | Design `securityReview`; support-bundle inspection; `git diff --check`; secret inspection                     | Live `fa` receives one credential by environment name only; the support bundle is 0700/0600 with no deployment credential; the release manifest pins image ids and SHA-256; no secret is committed. |
+| 21  | Dependency audit  | run    | `npm run audit`                                                                                               | 0 high/critical; 12 moderate dev-tool advisories remain (`RR-4`).                                                                                                                                   |
+
+Contract-first check: `npm run release:verify` failed before the refresh (`manifest source commit
+8c8d436 is not HEAD a467e4f`) and passes after the rc.4 manifest is regenerated at the final HEAD.
+
+Real-artifact evidence:
+
+- `npm run verify` passes: typecheck, lint, format, unit 129, contract 36, fuzz 6, property 13,
+  coverage, mutation 99.15% and audit.
+- Release drill `26076cfd-…`: 11 steps in 113 s, pinned images, `up --no-build`, worker preflight
+  7/7, acceptance with pre-approval merge denied (409), verified backup with 0 alerts, compatible
+  upgrade and restore with the acceptance project present.
+- Rollback within one version: backup → verify → upgrade → `db:rollback --confirm` restored the
+  database and 11 repositories; the stack restarted and smoke returned 200.
+- Artifact browser suite: desktop run `6b8e7b91-…` and Pixel 7 run `26c8d35a-…`, both merged after
+  human approval with gates `security`+`tests` and approved review.
+- Packaged desktop: artifact inspection, headless workflow/recovery, source Electron window and
+  the extracted AppImage window all pass under `xvfb`, including restart and graceful quit.
+- Fresh non-root support bundle: uid 1000, directory 0700, file 0600, 0 credential values leaked.
+- Packaged live `fa` acceptance: run `b9e0b99b-…` passed in 83.6 s with gates `security`+`tests`,
+  approved review, pre-approval merge denied (409), approval and merge `c1b7a6f5…`, 6 transitions;
+  redacted report only in `reports/live-fa-acceptance-packaged-rc4.json`.
+- Not run: a two-version rollback (no earlier published release), a physical clean host/desktop,
+  artifact signing and a moderated usability session.

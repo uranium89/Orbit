@@ -69,6 +69,13 @@ Compose live acceptance passed separately with `opencode-go/subq-savant-1.4-free
 `docs/release-runbook.md`; the source-stack runs above remain the #29 rehearsal evidence and
 `F2` is resolved for this packaged path.
 
+**Final beta candidate refresh (#49):** `0.1.0-rc.4` rebuilds every artifact from reviewed main
+after #40/#42/#44 and repeats the artifact drill (upgrade + restore), HTTPS smoke, browser/styling/
+a11y/security suites, packaged desktop checks, a fresh non-root support bundle, a one-version
+rollback and a packaged live `fa` acceptance (run `b9e0b99b-…`, 83.6 s, human-approved merge). See
+`docs/release-candidate.md`. No stable release or tag was published; the GO/NO-GO decision remains
+with issue #29.
+
 ## Findings
 
 | Id  | Severity | Finding                                                                                                                                                               | Action                                                                                                                                  |
