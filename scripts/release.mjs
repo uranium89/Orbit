@@ -4,7 +4,7 @@
  * verify a downloaded release bundle.
  *
  *   node scripts/release.mjs prepare  [--version <semver>] [--bump rc|patch|minor|major]
- *                                     [--date YYYY-MM-DD] [--dry-run] [--force]
+ *                                     [--date YYYY-MM-DD] [--since <ref>] [--dry-run] [--force]
  *   node scripts/release.mjs manifest [--staging <dir>] [--desktop <dir>] [--date YYYY-MM-DD]
  *   node scripts/release.mjs verify   [--staging <dir>] [--allow-ancestor]
  *
@@ -161,6 +161,7 @@ async function prepare(args) {
       version: { type: 'string' },
       bump: { type: 'string', default: 'rc' },
       date: { type: 'string' },
+      since: { type: 'string' },
       'dry-run': { type: 'boolean', default: false },
       force: { type: 'boolean', default: false },
     },
@@ -171,7 +172,10 @@ async function prepare(args) {
   const version = values.version ?? resolveReleaseVersion({ base, tags: releaseTags(), bump });
   parseSemver(version);
   const date = values.date ?? new Date().toISOString().slice(0, 10);
-  const previous = previousTag();
+  // --since is for the window before the first release tag exists; afterwards
+  // the highest ancestor release tag is the reproducible boundary.
+  const previous = values.since ?? previousTag();
+  if (previous !== null) git('rev-parse', '--verify', `${previous}^{commit}`);
   const commits = commitsSince(previous);
   const entry = renderChangelogEntry({ version, date, commits });
 
