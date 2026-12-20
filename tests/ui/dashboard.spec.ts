@@ -29,6 +29,13 @@ test('the dashboard shell adapts between a desktop sidebar and a mobile drawer',
     await expect(menuButton).toBeFocused();
   } else {
     await expect(menuButton).toHaveCount(0);
+    const sider = page.locator('.ant-layout-sider');
+    await expect(sider).toHaveCSS('width', '248px');
+    await page.getByRole('button', { name: 'Collapse sidebar' }).click();
+    await expect(page.getByRole('button', { name: 'Expand sidebar' })).toBeVisible();
+    await expect(sider).toHaveCSS('width', '72px');
+    await page.getByRole('button', { name: 'Expand sidebar' }).click();
+    await expect(sider).toHaveCSS('width', '248px');
     const primary = page.getByRole('navigation', { name: 'Primary' });
     await expect(primary).toBeVisible();
     await expect(primary.getByRole('menuitem', { name: /Projects/ })).toHaveClass(/ant-menu-item-selected/);
@@ -38,7 +45,7 @@ test('the dashboard shell adapts between a desktop sidebar and a mobile drawer',
   await account.click();
   const accountMenu = page.locator('.ant-dropdown-menu');
   await expect(accountMenu).toBeVisible();
-  await expect(page.getByText('Signed in')).toBeVisible();
+  await expect(page.getByText('Signed in', { exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(accountMenu).toBeHidden();
 

@@ -29,6 +29,24 @@ test('captures the redesigned pages', async ({ page, isMobile }, testInfo) => {
 
   await login(page);
   await shot('projects');
+
+  const setTheme = async (label: 'Light' | 'Dark'): Promise<void> => {
+    await page.getByRole('button', { name: /^Theme:/ }).click();
+    await page.getByRole('menuitem', { name: `${label} theme` }).click();
+    await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe(label.toLowerCase());
+  };
+
+  // The command palette is a real navigation surface, not a mock search box.
+  await page.keyboard.press('Control+k');
+  await expect(page.getByRole('dialog', { name: 'Command palette' })).toBeVisible();
+  await shot('command-palette');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Command palette' })).toBeHidden();
+
+  await setTheme('Dark');
+  await shot('projects-dark');
+  await setTheme('Light');
+
   if (isMobile) {
     await page.getByRole('button', { name: 'Open navigation menu' }).click();
     await expect(page.getByRole('dialog', { name: 'Orbit navigation' })).toBeVisible();
@@ -48,6 +66,9 @@ test('captures the redesigned pages', async ({ page, isMobile }, testInfo) => {
   await dispatchStory(page, storyTitle);
   await waitForApproval(page);
   await shot('run-awaiting-approval');
+  await setTheme('Dark');
+  await shot('run-awaiting-approval-dark');
+  await setTheme('Light');
 
   await page.getByRole('button', { name: /^Approve commit/ }).click();
   await expect(page.getByRole('button', { name: 'Merge and push approved commit' })).toBeVisible();

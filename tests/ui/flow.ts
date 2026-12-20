@@ -59,6 +59,8 @@ export async function login(page: Page): Promise<void> {
 
 export async function createProject(page: Page, name: string): Promise<void> {
   await page.goto('/#/projects');
+  // The create form lives in its own tab, opened by the contextual action.
+  await page.getByRole('button', { name: 'New project' }).click();
   await page.getByLabel('New project').fill(name);
   await page.getByRole('button', { name: 'Create project' }).click();
   await page

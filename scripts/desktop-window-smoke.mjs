@@ -39,16 +39,59 @@ const runs = Number(process.env.ORBIT_DESKTOP_WINDOW_RUNS ?? '2');
 const useSandbox = process.env.ORBIT_DESKTOP_WINDOW_SANDBOX === '1';
 const workflowMode = process.env.ORBIT_DESKTOP_WINDOW_WORKFLOW === '1';
 
-function freePort() {
-  return new Promise((resolvePort, reject) => {
-    const server = createServer();
+function listen(server, host, port) {
+  return new Promise((resolveListen, reject) => {
     server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const address = server.address();
-      if (address === null || typeof address === 'string') return reject(new Error('no TCP address'));
-      server.close(() => resolvePort(address.port));
-    });
+    server.listen({ port, host, exclusive: true }, () => resolveListen());
   });
+}
+
+function close(server) {
+  return new Promise((resolveClose) => server.close(() => resolveClose())).catch(() => undefined);
+}
+
+/**
+ * Reserves one port that is free on both loopback families. The IPv4 socket
+ * stays open while IPv6 is probed, so a port that another process holds on ::1
+ * only is rejected instead of being handed to embedded PostgreSQL.
+ */
+async function reserveFreePort() {
+  for (;;) {
+    const v4 = createServer();
+    await listen(v4, '127.0.0.1', 0);
+    const address = v4.address();
+    if (address === null || typeof address === 'string') throw new Error('no TCP address');
+    const port = address.port;
+    const v6 = createServer();
+    try {
+      await listen(v6, '::1', port);
+    } catch (error) {
+      await close(v6);
+      if (error?.code === 'EADDRINUSE' || error?.code === 'EACCES') {
+        await close(v4);
+        continue;
+      }
+      // No IPv6 loopback on this host: an IPv4-only reservation is enough.
+    }
+    return {
+      port,
+      release: async () => {
+        await close(v6);
+        await close(v4);
+      },
+    };
+  }
+}
+
+/** Reserves several distinct ports at once, then releases them for the app. */
+async function freePorts(count) {
+  const reservations = [];
+  try {
+    while (reservations.length < count) reservations.push(await reserveFreePort());
+    return reservations.map((reservation) => reservation.port);
+  } finally {
+    await Promise.all(reservations.map((reservation) => reservation.release()));
+  }
 }
 
 class Cdp {
@@ -202,11 +245,20 @@ let workflow;
 
 try {
   for (let run = 1; run <= runs; run += 1) {
-    const port = await freePort();
-    const args = [appPath, `--remote-debugging-port=${port}`, ...(useSandbox ? [] : ['--no-sandbox'])];
+    const [debugPort, apiPort, workerPort, postgresPort] = await freePorts(4);
+    const args = [appPath, `--remote-debugging-port=${debugPort}`, ...(useSandbox ? [] : ['--no-sandbox'])];
     if (target) args.splice(0, 1); // a packaged executable takes only Chromium switches
     const child = spawn(executable, args, {
-      env: { ...process.env, XDG_CONFIG_HOME: configHome, ORBIT_AGENT_MODE: 'fake' },
+      env: {
+        ...process.env,
+        XDG_CONFIG_HOME: configHome,
+        ORBIT_AGENT_MODE: 'fake',
+        // The desktop backend validates these again (both loopback families),
+        // so a busy port fails with an actionable message instead of a race.
+        ORBIT_DESKTOP_API_PORT: String(apiPort),
+        ORBIT_DESKTOP_WORKER_PORT: String(workerPort),
+        ORBIT_DESKTOP_POSTGRES_PORT: String(postgresPort),
+      },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     let stderr = '';
@@ -229,7 +281,7 @@ try {
     try {
       let page;
       try {
-        page = await waitForPageTarget(port);
+        page = await waitForPageTarget(debugPort);
       } catch (error) {
         throw new Error(
           [

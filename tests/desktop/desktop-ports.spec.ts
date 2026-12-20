@@ -52,6 +52,26 @@ describe('desktop port selection', () => {
     await expect(requireFreePort(3000, { label: 'Orbit API', isFree: async () => true })).resolves.toBe(3000);
   });
 
+  it('treats a port held only on IPv6 loopback as taken', async () => {
+    const { createServer } = await import('node:net');
+    const server = createServer();
+    const bound = await new Promise<{ ok: true } | { ok: false; error: NodeJS.ErrnoException }>((resolve) => {
+      server.once('error', (error: NodeJS.ErrnoException) => resolve({ ok: false, error }));
+      server.listen(0, '::1', () => resolve({ ok: true }));
+    });
+    if (!bound.ok) {
+      if (bound.error.code === 'EADDRNOTAVAIL' || bound.error.code === 'EAFNOSUPPORT') return;
+      throw bound.error;
+    }
+    const address = server.address();
+    if (address === null || typeof address === 'string') throw new Error('expected a TCP address');
+    try {
+      await expect(isPortFree(address.port)).resolves.toBe(false);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
   it('detects a port held by a real listening socket', async () => {
     const { createServer } = await import('node:net');
     const server = createServer();

@@ -132,6 +132,7 @@ test('a person can go from login to an approved and merged run', async ({ page, 
 
   // The project run list reflects the merged run.
   await page.getByRole('link', { name: 'Back to project' }).click();
+  await page.getByRole('tab', { name: 'Runs' }).click();
   await expect(page.locator('.run-list')).toContainText('merged');
 
   expect(cspViolations, `the browser blocked styles or other resources:\n${cspViolations.join('\n')}`).toEqual([]);

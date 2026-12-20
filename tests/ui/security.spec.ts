@@ -25,4 +25,14 @@ test('stored project and story content renders as inert text', async ({ page }) 
   await expect(page.locator('img[src="x"]')).toHaveCount(0);
   await expect(page.locator('script', { hasText: '__orbitXss' })).toHaveCount(0);
   expect(await page.evaluate(() => (window as unknown as { __orbitXss?: string }).__orbitXss)).toBeUndefined();
+
+  // The command palette renders the same hostile project name as inert text.
+  await page.keyboard.press('Control+k');
+  const palette = page.getByRole('dialog', { name: 'Command palette' });
+  await expect(palette).toBeVisible();
+  await page.keyboard.type('img src=x');
+  await expect(palette.getByRole('option').first()).toContainText('<img src=x');
+  await expect(page.locator('img[src="x"]')).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as { __orbitXss?: string }).__orbitXss)).toBeUndefined();
+  await page.keyboard.press('Escape');
 });

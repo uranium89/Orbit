@@ -767,3 +767,40 @@ Real-artifact evidence:
   redacted report only in `reports/live-fa-acceptance-packaged-rc4.json`.
 - Not run: a two-version rollback (no earlier published release), a physical clean host/desktop,
   artifact signing and a moderated usability session.
+
+## Issue #50: admin dashboard UX aligned with the shadcn-admin reference
+
+Scope: the authenticated web shell (grouped collapsible sidebar, compact top bar, contextual page
+actions, summary cards, tabs, responsive stacked cards and drawer), a keyboard-only Cmd/Ctrl+K
+command palette built from real project data and client actions, and a persisted light/dark/system
+theme using the documented Ant Design algorithms. The approval information architecture, run state
+machine and merge policy are unchanged. Ant Design 6 stays in place; this is not a shadcn switch.
+
+| #   | Type              | Status | Command or artifact                                                                               | Reason                                                                                                                                                                                                                                                                                                                                                                                    |
+| --- | ----------------- | ------ | ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Unit tests        | run    | `npm run test:unit`                                                                               | 17 files / 129 tests pass; no backend unit changed and the merge-policy regression stays green.                                                                                                                                                                                                                                                                                           |
+| 4   | Contract tests    | run    | `npm run test:contract`                                                                           | 5 files / 36 tests pass; no DTO, OpenAPI, `fa` adapter or `.orbit.yml` contract changed.                                                                                                                                                                                                                                                                                                  |
+| 7   | Smoke tests       | skip   | `npm run test:smoke`                                                                              | The long-running local Compose stack has no completed `migrate` container to inspect (`state=missing`); the web/api/worker/postgres services are healthy. A fresh stack runs it in CI and in the release drill.                                                                                                                                                                           |
+| 12  | Static analysis   | run    | `npm run typecheck`; `antd lint apps/web/src --format json`                                       | Strict TypeScript passes and the Ant Design CLI reports 0 issues (after replacing the deprecated Steps `progressDot` with `type="dot"`).                                                                                                                                                                                                                                                  |
+| 13  | Lint tests        | run    | `npm run lint`; `npm run format:check`                                                            | ESLint and Prettier are clean.                                                                                                                                                                                                                                                                                                                                                            |
+| 18  | UI/UX tests       | run    | `npm run test:ui`; `ORBIT_CAPTURE_SCREENSHOTS=1 npx playwright test tests/ui/screenshots.spec.ts` | 12 passed / 2 opt-in screenshot tests skipped on Chromium desktop + Pixel 7. Covers drawer focus return, sidebar collapse, palette keyboard navigation and empty state, theme persistence/system following, computed styles/CSP with `script-src 'self'`, axe in light and dark, and the full login → approval → merge workflow. 17 before/after screenshots were captured and inspected. |
+| 19  | Penetration tests | run    | `npm run test:security`; `tests/ui/security.spec.ts`                                              | 6 files / 21 tests pass against PostgreSQL testcontainers; the browser stored-XSS regression (now including the palette) stays inert on both viewports.                                                                                                                                                                                                                                   |
+| 20  | Threat modeling   | run    | Design `securityReview`; `git diff --check`; secret inspection                                    | No new API surface or credential. Project names remain React text nodes, the theme preference is an allowlisted non-secret localStorage value, focus stays trapped/returned in Modal/Drawer, and no inline script was added.                                                                                                                                                              |
+| 21  | Dependency audit  | run    | `npm run audit`                                                                                   | 0 high/critical; the 12 pre-existing moderate dev-tool advisories remain (`RR-4`).                                                                                                                                                                                                                                                                                                        |
+
+Contract-first check: `npx playwright test tests/ui/command-palette.spec.ts --project=chromium-desktop`
+failed before the change (the Command palette dialog was not visible after Control+K) and passes after.
+
+Real-artifact evidence:
+
+- `npm run typecheck`, `npm run lint`, `npm run format:check` and `npm run build -w @orbit/web` pass.
+- `npm run test:unit` 17 files / 129 tests, `npm run test:contract` 5 files / 36 tests and
+  `npm run test:security` 6 files / 21 tests pass.
+- Playwright desktop + Pixel 7: 12 passed, 2 opt-in screenshot tests skipped. The full workflow still
+  reaches `AWAITING_APPROVAL`, records human approval and merges only afterwards.
+- Before/after screenshots for projects, project, run approval, command palette and light/dark
+  variants (desktop and mobile) are in the gitignored `reports/ui-redesign/after` directory.
+- Not run: production HTTPS smoke, real Electron window/packaged checks, mutation testing, a
+  moderated usability session, and the whole `npm run verify` aggregate. They need a production
+  profile, a packaged desktop build or a fresh release stack; the UI change touches none of their
+  runtime code, and CI runs the aggregate gate.

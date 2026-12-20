@@ -15,6 +15,7 @@ import {
   Col,
   Skeleton,
   Statistic,
+  Steps,
   Timeline,
   Typography,
   theme as antdTheme,
@@ -158,6 +159,15 @@ export function RunPage({ runId, currentUserId }: { runId: string; currentUserId
   const passedGates = evidence?.gates.filter((gate) => gate.status === 'passed').length ?? 0;
   const totalGates = evidence?.gates.length ?? 0;
 
+  // Readiness is derived from the same facts the action buttons use, so the
+  // stepper can never claim an approval is possible when it is not.
+  const readiness = run.status === 'MERGED' ? 4 : !gatesPassed ? 0 : !reviewApproved ? 1 : !run.humanApproval ? 2 : 3;
+  const stepStatus = (index: number): 'finish' | 'process' | 'wait' | 'error' => {
+    if (index < readiness) return 'finish';
+    if (index > readiness) return 'wait';
+    return run.status === 'FAILED' ? 'error' : 'process';
+  };
+
   return (
     <section aria-labelledby="run-title">
       <a href={`#/projects/${run.projectId}`}>← Back to project</a>
@@ -279,6 +289,19 @@ export function RunPage({ runId, currentUserId }: { runId: string; currentUserId
               label: 'Human approval',
               children: run.humanApproval ? `${run.humanApproval.userId.slice(0, 8)} at ${formatDate(run.humanApproval.approvedAt)}` : 'none yet',
             },
+          ]}
+        />
+
+        <Steps
+          size="small"
+          type="dot"
+          aria-label="Approval readiness"
+          style={{ marginBottom: token.margin }}
+          items={[
+            { title: 'Gates passed', status: stepStatus(0) },
+            { title: 'Review approved', status: stepStatus(1) },
+            { title: 'Human approval', status: stepStatus(2) },
+            { title: 'Merge and push', status: stepStatus(3) },
           ]}
         />
 
