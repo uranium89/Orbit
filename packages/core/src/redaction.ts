@@ -49,3 +49,27 @@ export function redact<T>(value: T, secrets: readonly string[] = []): T {
   }
   return value;
 }
+
+/**
+ * Removes host filesystem paths from untrusted text before it is persisted or
+ * displayed. Longer paths win so a workspace path is scrubbed before one of its
+ * parents, and the file:// form is handled for Node URL errors.
+ */
+export function redactPaths<T>(value: T, paths: readonly string[] = []): T {
+  const unique = [...new Set(paths.map((path) => path.replace(/\/+$/, '')).filter((path) => path.length > 1))].sort((a, b) => b.length - a.length);
+  if (unique.length === 0) return value;
+  const scrub = (text: string): string => {
+    let output = text;
+    for (const path of unique) {
+      output = output.split(`file://${path}`).join('[WORKSPACE]');
+      output = output.split(path).join('[WORKSPACE]');
+    }
+    return output;
+  };
+  if (typeof value === 'string') return scrub(value) as T;
+  if (Array.isArray(value)) return value.map((entry) => redactPaths(entry, unique)) as T;
+  if (value !== null && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, redactPaths(entry, unique)])) as T;
+  }
+  return value;
+}

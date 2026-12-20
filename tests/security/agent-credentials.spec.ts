@@ -27,5 +27,10 @@ describe('agent provider credential boundary', () => {
     ]);
     expect(JSON.stringify(payload)).not.toContain('provider-secret-value');
     expect(payload.apiKey).toBe('[REDACTED]');
+
+    // Host checkout paths are scrubbed from agent events as well as secrets.
+    const pathPayload = boundedAgentPayload({ type: 'tool_execution_end', output: `read ${workspace}/agent.js` }, [], [workspace]);
+    expect(JSON.stringify(pathPayload)).not.toContain(workspace);
+    expect(JSON.stringify(pathPayload)).toContain('[WORKSPACE]/agent.js');
   });
 });

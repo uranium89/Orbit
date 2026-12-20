@@ -167,6 +167,78 @@ describe('isolated worker vertical slice', () => {
     expect((await stack.app.store.getRun(run.id))!.status).toBe('FAILED');
   });
 
+  it('fails a no-op run with an actionable story error and never reaches gates or review', async () => {
+    const cookie = await stack.sessionFor(adminEmail);
+    const { projectId, storyId } = await createProjectAndStory(stack, cookie);
+    const { run } = await dispatch(projectId, storyId);
+    const directory = await mkdtemp(resolve(tmpdir(), 'orbit-no-op-agent-'));
+    const script = resolve(directory, 'no-op-agent.mjs');
+    await writeFile(script, `console.log(JSON.stringify({ type: 'done' }));\n`);
+    let capturedPrompt = '';
+    const adapter: AgentAdapter = {
+      buildCommand: (prompt) => {
+        capturedPrompt = prompt;
+        return { executable: process.execPath, args: [script] };
+      },
+    };
+    try {
+      expect(await runWorkerOnce(stack.app.store, adapter, 'worker-no-op', 10_000, 60)).toBe(true);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+
+    const stored = (await stack.app.store.getRun(run.id))!;
+    expect(stored.status).toBe('FAILED');
+    expect(stored.attempt).toBe(1);
+    expect(stored.error).toContain('STORY_NO_CHANGES');
+    expect(stored.humanApproval).toBeNull();
+    const events = await stack.app.store.listEvents(run.id);
+    const types = events.map((event) => event.type);
+    expect(types).not.toContain('gates.started');
+    expect(types).not.toContain('review.completed');
+    expect(types).not.toContain('evidence.ready');
+    expect(events.find((event) => event.type === 'run.failed')?.payload).toMatchObject({ category: 'story', retryable: false });
+
+    // The agent sees the scaffold contract before it executes, not only after a failure.
+    const prompt = JSON.parse(capturedPrompt) as { scaffoldContract: string; expectedArtifacts: string[] };
+    expect(prompt.scaffoldContract).toContain('agent.js');
+    expect(prompt.expectedArtifacts).toContain('agent.js');
+  });
+
+  it('explains a gate that cannot read a scaffold artifact and keeps host paths out of events', async () => {
+    const cookie = await stack.sessionFor(adminEmail);
+    const { projectId, storyId } = await createProjectAndStory(stack, cookie);
+    const { run } = await dispatch(projectId, storyId);
+    const directory = await mkdtemp(resolve(tmpdir(), 'orbit-docs-only-agent-'));
+    const script = resolve(directory, 'docs-only-agent.mjs');
+    await writeFile(
+      script,
+      [
+        "import { writeFileSync } from 'node:fs';",
+        "writeFileSync('NOTES.md', '# Documentation-only change\\n');",
+        "console.log(JSON.stringify({ type: 'file', paths: ['NOTES.md'] }));",
+        "console.log(JSON.stringify({ type: 'done' }));",
+      ].join('\n'),
+    );
+    const adapter: AgentAdapter = { buildCommand: () => ({ executable: process.execPath, args: [script] }) };
+    try {
+      expect(await runWorkerOnce(stack.app.store, adapter, 'worker-docs-only', 30_000, 60)).toBe(true);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+
+    const stored = (await stack.app.store.getRun(run.id))!;
+    expect(stored.status).toBe('FAILED');
+    expect(stored.status).not.toBe('AWAITING_APPROVAL');
+    expect(stored.error).toContain('security');
+    expect(stored.error).toContain('agent.js');
+    const events = await stack.app.store.listEvents(run.id);
+    const securityGate = events.find((event) => event.type === 'gate.completed' && event.payload.id === 'security');
+    expect(String(securityGate?.payload.output)).toContain('agent.js');
+    expect(String(securityGate?.payload.output)).toContain('default managed scaffold');
+    expect(JSON.stringify(events)).not.toMatch(/\/tmp\/orbit-run-/);
+  });
+
   it('fails the execution path instead of advancing run state when agent output is malformed', async () => {
     const cookie = await stack.sessionFor(adminEmail);
     const { projectId, storyId } = await createProjectAndStory(stack, cookie);

@@ -615,3 +615,42 @@ Real-artifact evidence:
   mounted. The packaged worker received it by variable name and the agent child kept its
   workspace-local `HOME`/`TMPDIR`/`XDG`; the host auth file and `PI_CODING_AGENT_DIR` were not
   forwarded.
+
+## Issue #44: story refinement guidance and gate errors for vague or scaffold-mismatched stories
+
+Scope: the scaffold contract shown to the agent before it executes and to the user before dispatch,
+actionable gate failures when a gate cannot read an expected artifact, a terminal no-op error with
+an honest retry classification, and path/secret hygiene for those messages. Decision: keep gate
+configuration authoritative from the reviewed base commit; explain it rather than weakening it.
+
+| #   | Type                 | Status      | Command or artifact                                            | Reason                                                                                                                                                                                      |
+| --- | -------------------- | ----------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Unit tests           | run         | `npm run test:unit`                                            | 16 files / 127 tests in 8.74 s: scaffold contract and prompt, gate explanation, no-op classification, path redaction.                                                                       |
+| 2   | Component tests      | run         | `npx vitest run tests/component/worker-run.spec.ts`            | 8 tests against real PostgreSQL: a no-op run ends `FAILED` before gates/review without retry, and a docs-only story gets an explained security-gate failure with no host path in any event. |
+| 3   | Functional tests     | run         | `npm run test:coverage`                                        | Existing project/story and approval/merge suites still pass in the 41-file coverage run.                                                                                                    |
+| 4   | Contract tests       | run         | `npm run test:contract`                                        | 5 files / 36 tests: the `fa` adapter, DTOs, OpenAPI and `.orbit.yml` contract are unchanged and still pass.                                                                                 |
+| 6   | Regression tests     | run         | `npx vitest run tests/domain/run-policy.spec.ts`               | Merge stays fail closed with explicit human approval; part of the unit run.                                                                                                                 |
+| 8   | Fuzz tests           | run         | `npm run test:fuzz`                                            | 3 files / 6 tests pass; no parser change.                                                                                                                                                   |
+| 9   | Property-based tests | run         | `npm run test:property`                                        | 3 files / 13 tests pass, including redaction idempotence.                                                                                                                                   |
+| 10  | Mutation tests       | skip        | `npm run test:mutation`                                        | Stryker is scoped to `run-policy.ts`/`run-state.ts`, which are unchanged.                                                                                                                   |
+| 12  | Static analysis      | run         | `npm run typecheck`                                            | Strict TypeScript passes across worker, web and core.                                                                                                                                       |
+| 13  | Lint / formatting    | run         | `npm run lint`; `npm run format:check`                         | ESLint passes (3 pre-existing React hook warnings) and Prettier is clean.                                                                                                                   |
+| 14  | Coverage tests       | run         | `npm run test:coverage`                                        | 41 files / 273 tests; 86.85% statements, 90.81% lines; thresholds pass. `scaffold.ts` 98.41% statements.                                                                                    |
+| 18  | UI/UX tests          | run (build) | `npm run build -w @orbit/web`                                  | The project page shows the actual gates and refinement guidance before dispatch; verified by the production build and typecheck, not a browser session.                                     |
+| 19  | Penetration tests    | run         | `npm run test:coverage` (security suites)                      | Existing authorization/credential boundaries pass, plus an assertion that `[WORKSPACE]` replaces the checkout path in agent event payloads.                                                 |
+| 20  | Threat modeling      | run         | Design `securityReview`; `git diff --check`; secret inspection | Gate output and agent stderr are path-scrubbed and secret-redacted before persistence; gates still come from the reviewed base commit; the prompt carries no credentials.                   |
+
+Contract-first check: `npx vitest run tests/domain/scaffold.spec.ts tests/domain/agent-failure.spec.ts tests/domain/redaction.spec.ts`
+failed before implementation (`3 files failed`, `10 failed | 10 passed`: the scaffold helpers, the no-op category and `redactPaths`
+did not exist) and passes after (3 files / 20 tests).
+
+Real-artifact evidence:
+
+- `npm run typecheck` passes.
+- `npm run test:unit` passes: 16 files / 127 tests in 8.74 s.
+- `npm run test:contract` passes: 5 files / 36 tests.
+- `npm run test:fuzz` passes: 3 files / 6 tests; `npm run test:property` passes: 3 files / 13 tests.
+- `npm run test:coverage` passes against real PostgreSQL testcontainers: 41 files / 273 tests; 86.85% statements, 77.26% branches, 84.36% functions, 90.81% lines.
+- `npm run lint` passes (0 errors, 3 pre-existing React hook warnings); `npm run format:check` passes.
+- `npm run build -w @orbit/web` passes.
+- No live `fa` acceptance was rerun: this change is covered deterministically and no live success is claimed. The existing packaged live evidence remains the #43 record above.

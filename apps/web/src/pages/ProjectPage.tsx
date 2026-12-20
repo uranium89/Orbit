@@ -1,4 +1,4 @@
-import type { ProjectDto, RunDto, StoryDto } from '@orbit/contracts';
+import type { OrbitConfig, ProjectDto, RunDto, StoryDto } from '@orbit/contracts';
 import { PlayCircleOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import { Alert, Button, Card, Collapse, Empty, Flex, Form, Input, Listy, Skeleton, Tag, Typography, theme as antdTheme } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -21,6 +21,7 @@ export function ProjectPage({ projectId }: { projectId: string }) {
   const [project, setProject] = useState<ProjectDto | null>(null);
   const [stories, setStories] = useState<StoryDto[] | null>(null);
   const [runs, setRuns] = useState<RunDto[] | null>(null);
+  const [gates, setGates] = useState<OrbitConfig['gates'] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pendingStory, setPendingStory] = useState<string | null>(null);
   const [savingStory, setSavingStory] = useState(false);
@@ -29,10 +30,17 @@ export function ProjectPage({ projectId }: { projectId: string }) {
 
   const load = useCallback(async () => {
     try {
-      const [projects, storyList, runList] = await Promise.all([api.projects(), api.stories(projectId), api.runs(projectId)]);
+      const [projects, storyList, runList, config] = await Promise.all([
+        api.projects(),
+        api.stories(projectId),
+        api.runs(projectId),
+        // The gate contract is guidance, not a reason to hide the project.
+        api.projectConfig(projectId).catch(() => null),
+      ]);
       setProject(projects.projects.find((entry) => entry.id === projectId) ?? null);
       setStories(storyList.stories);
       setRuns(runList.runs);
+      setGates(config?.config.gates ?? null);
       setError(null);
     } catch (cause) {
       setError(errorMessage(cause));
@@ -84,6 +92,36 @@ export function ProjectPage({ projectId }: { projectId: string }) {
       <Typography.Paragraph type="secondary">
         A story becomes a run. The worker isolates the change, runs the gates and leaves the evidence for you.
       </Typography.Paragraph>
+
+      <Alert
+        type="info"
+        showIcon
+        title="Scaffold and gate expectations"
+        style={{ marginBottom: token.margin }}
+        description={
+          <>
+            <Typography.Paragraph style={{ marginBottom: token.marginXS }}>
+              Gates run from the reviewed base commit and cannot be changed by an agent run. Name the exact files to create or edit in the story.
+            </Typography.Paragraph>
+            {gates ? (
+              <ul className="gate-expectations" style={{ margin: 0, paddingLeft: token.padding }}>
+                {gates.map((gate) => (
+                  <li key={gate.id}>
+                    <Typography.Text code>{gate.id}</Typography.Text> {gate.command}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <Typography.Paragraph type="secondary" style={{ marginBottom: token.marginXS }}>
+                No .orbit.yml gates are readable on the default branch.
+              </Typography.Paragraph>
+            )}
+            <Typography.Paragraph type="secondary" style={{ margin: `${token.marginXS}px 0 0` }}>
+              The default security gate reads agent.js, so a docs-only story fails it. A run that changes no file fails before gates or review.
+            </Typography.Paragraph>
+          </>
+        }
+      />
 
       {error && (
         <Alert
@@ -168,22 +206,32 @@ export function ProjectPage({ projectId }: { projectId: string }) {
             <Form.Item
               label="Description"
               name="description"
+              extra="Name the exact files or modules to create or edit, and the behavior you expect."
               rules={[
                 { required: true, message: 'Describe the change.' },
                 { min: 10, max: 10_000, message: 'Use 10 to 10000 characters.' },
               ]}
             >
-              <Input.TextArea rows={4} maxLength={10_000} />
+              <Input.TextArea
+                rows={4}
+                maxLength={10_000}
+                placeholder="Create agent.js exporting deliver(value) and agent.test.js covering it with node --test."
+              />
             </Form.Item>
             <Form.Item
               label="Acceptance criteria"
               name="acceptanceCriteria"
+              extra="Write criteria the project gates can verify, and say which artifacts must exist."
               rules={[
                 { required: true, message: 'List the acceptance criteria.' },
                 { min: 3, max: 10_000, message: 'Use 3 to 10000 characters.' },
               ]}
             >
-              <Input.TextArea rows={3} maxLength={10_000} />
+              <Input.TextArea
+                rows={3}
+                maxLength={10_000}
+                placeholder="agent.js exists, agent.test.js passes under node --test, and the security gate reads agent.js without error."
+              />
             </Form.Item>
             <Button type="primary" htmlType="submit" icon={<PlusOutlined />} loading={savingStory}>
               Create story

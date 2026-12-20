@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { classifyAgentFailure, providerFailureFromRecords } from '@orbit/core';
+import { classifyAgentFailure, providerFailureFromRecords, STORY_NO_CHANGES_MESSAGE } from '@orbit/core';
 
 describe('agent failure classification', () => {
   it('treats missing credentials and configuration as terminal', () => {
@@ -24,6 +24,11 @@ describe('agent failure classification', () => {
     expect(classifyAgentFailure('429 rate limit exceeded')).toMatchObject({ category: 'quota', retryable: true });
     expect(classifyAgentFailure('Provider request failed with HTTP 503')).toMatchObject({ category: 'provider', retryable: true });
     expect(classifyAgentFailure('Agent timed out after 120000ms')).toMatchObject({ category: 'timeout', retryable: true });
+  });
+
+  it('treats a no-op story as a terminal, actionable failure', () => {
+    expect(classifyAgentFailure(STORY_NO_CHANGES_MESSAGE)).toMatchObject({ category: 'story', retryable: false });
+    expect(classifyAgentFailure(STORY_NO_CHANGES_MESSAGE).message).toContain('STORY_NO_CHANGES');
   });
 
   it('keeps unknown execution failures retryable so the run reaches a terminal state', () => {

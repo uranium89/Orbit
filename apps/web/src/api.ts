@@ -1,4 +1,4 @@
-import type { ApiError, EvidenceDto, ProjectDto, RunDto, RunEventDto, RunTransitionDto, StoryDto, UserDto } from '@orbit/contracts';
+import type { ApiError, EvidenceDto, OrbitConfig, ProjectDto, RunDto, RunEventDto, RunTransitionDto, StoryDto, UserDto } from '@orbit/contracts';
 
 export class ApiRequestError extends Error {
   readonly code: string;
@@ -38,6 +38,7 @@ export const api = {
   projects: () => request<{ projects: ProjectDto[] }>('/api/projects'),
   createProject: (name: string) => request<{ project: ProjectDto }>('/api/projects', { method: 'POST', body: JSON.stringify({ name }) }),
   stories: (projectId: string) => request<{ stories: StoryDto[] }>(`/api/projects/${projectId}/stories`),
+  projectConfig: (projectId: string) => request<{ config: OrbitConfig }>(`/api/projects/${projectId}/config`),
   createStory: (projectId: string, input: StoryInput) =>
     request<{ story: StoryDto }>(`/api/projects/${projectId}/stories`, { method: 'POST', body: JSON.stringify(input) }),
   runs: (projectId: string) => request<{ runs: RunDto[] }>(`/api/projects/${projectId}/runs`),
