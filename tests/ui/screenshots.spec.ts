@@ -1,0 +1,50 @@
+import { expect, test } from '@playwright/test';
+import { mkdir } from 'node:fs/promises';
+import { resolve } from 'node:path';
+
+import { createProject, createStory, dispatchStory, login, uniqueName, waitForApproval } from './flow';
+
+/**
+ * Regenerates the documented after screenshots for the Ant Design redesign.
+ * It is opt-in because it drives the whole workflow once per Playwright project:
+ *
+ *   ORBIT_CAPTURE_SCREENSHOTS=1 npx playwright test tests/ui/screenshots.spec.ts
+ *
+ * Output: reports/ui-redesign/after/{desktop|mobile}-*.png (reports/ is gitignored).
+ */
+const capture = process.env.ORBIT_CAPTURE_SCREENSHOTS === '1';
+const directory = resolve(process.cwd(), 'reports/ui-redesign/after');
+
+test.skip(!capture, 'Set ORBIT_CAPTURE_SCREENSHOTS=1 to regenerate the after screenshots.');
+
+test('captures the redesigned pages', async ({ page }, testInfo) => {
+  const prefix = testInfo.project.name === 'chromium-mobile' ? 'mobile' : 'desktop';
+  const shot = async (name: string): Promise<void> => {
+    await mkdir(directory, { recursive: true });
+    await page.screenshot({ path: resolve(directory, `${prefix}-${name}.png`), fullPage: true });
+  };
+
+  await page.goto('/');
+  await shot('login');
+
+  await login(page);
+  await shot('projects');
+
+  await createProject(page, uniqueName('Screenshot project'));
+  await shot('project');
+
+  const storyTitle = uniqueName('Screenshot story');
+  await createStory(page, {
+    title: storyTitle,
+    description: 'Create deterministic evidence so the redesigned run page can be captured.',
+    criteria: 'Gates pass, review approves, and the run waits for a human approval.',
+  });
+  await dispatchStory(page, storyTitle);
+  await waitForApproval(page);
+  await shot('run-awaiting-approval');
+
+  await page.getByRole('button', { name: /^Approve commit/ }).click();
+  await expect(page.getByRole('button', { name: 'Merge and push approved commit' })).toBeVisible();
+  await page.getByRole('checkbox').check();
+  await shot('run-approved-confirm');
+});

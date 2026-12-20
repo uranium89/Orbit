@@ -14,9 +14,25 @@ export const orbitTheme: ThemeConfig = {
     colorPrimary: '#1f5fbf',
     colorInfo: '#115e8a',
     colorSuccess: '#0f5a32',
-    colorWarning: '#ad6800',
+    colorWarning: '#8a5200',
     colorError: '#b42318',
+    // Status tags use the *Bg token as their fill and the base color as text.
+    // Keep the fills light so every status stays above WCAG AA contrast.
+    colorInfoBg: '#e6f4fb',
+    colorInfoBorder: '#a9d3e8',
+    colorSuccessBg: '#e8f5ee',
+    colorSuccessBorder: '#a7d8bd',
+    colorWarningBg: '#fffbe6',
+    colorWarningBorder: '#f0d58a',
+    colorErrorBg: '#fef2f2',
+    colorErrorBorder: '#f3b8b3',
     colorTextBase: '#1b2430',
+    // Secondary/tertiary text must keep WCAG AA contrast on white; Ant
+    // Design's derived alpha values are too light (2.75:1) once the CSS-in-JS
+    // runtime actually applies them.
+    colorTextSecondary: '#56616f',
+    colorTextDescription: '#56616f',
+    colorTextTertiary: '#5a6572',
     colorBgBase: '#ffffff',
     colorBgLayout: '#f5f7fa',
     colorLink: '#1f5fbf',

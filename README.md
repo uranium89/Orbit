@@ -277,7 +277,7 @@ the installation, upgrade, checksum and clean-VM runbook.
 ## Local security boundaries
 
 - PostgreSQL, API, and worker have no host-published ports; web is the only ingress and binds to `127.0.0.1` by default. The HTTPS production profile keeps the same rule with a TLS listener and read-only certificate mounts.
-- Security headers (CSP, nosniff, frame denial, referrer policy, permissions policy) are set by both nginx and the API; HSTS is emitted only by the HTTPS production profile.
+- Security headers (CSP, nosniff, frame denial, referrer policy, permissions policy) are set by both nginx and the API; HSTS is emitted only by the HTTPS production profile. The CSP keeps `script-src 'self'`; `style-src` allows inline styles because Ant Design 6 applies its theme through CSS-in-JS at runtime (a nonce cannot authorize inline style attributes). The style-only tradeoff is recorded as `RR-11` in [`THREAT_MODEL.md`](./THREAT_MODEL.md).
 - API and worker run as the unprivileged `node` user with Linux capabilities dropped and `no-new-privileges` enabled.
 - Database credentials and local secrets come only from ignored `.env` values. `.env.example` intentionally contains empty credential placeholders.
 - Backend images install from `package-lock.json` with `npm ci`; container base images use explicit versioned tags.
