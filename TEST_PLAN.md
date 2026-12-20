@@ -563,3 +563,44 @@ Real-artifact evidence (candidate `0.1.0-rc.3`, full detail in `docs/release-can
 - Desktop: `npm run package:desktop` + `node scripts/desktop-artifact.mjs` pass (1135 app files, 11 resource files, deb 1345 entries, no secrets/sources/user data); the extracted AppImage passes the full window workflow under `xvfb` with two launches.
 - `npm run verify:production-smoke` passes over the HTTPS profile: readiness 200 through TLS, HSTS/nosniff/CSP, Secure/HttpOnly/SameSite=Strict cookie, no plaintext publication, and Ant Design computed styles with no CSP violations.
 - Not run: live `fa` acceptance (credentials + approved paid call, `RR-7`), a physical fresh host/desktop, artifact signing (no key), and a two-version rollback (no prior release exists).
+
+## Issue #43: bundle the pinned `fa` CLI in the release worker image
+
+Scope: the packaged release worker must execute the supported `fa` CLI and `FaAdapter`
+preflight without an operator-provided binary, while keeping release images immutable, the
+credential/workspace isolation unchanged and the fake agent the default. Decision: install the
+public MIT-licensed `@uranium89/fa` CLI at an exact pin (`0.4.0`) in a dedicated `worker` Docker
+stage; the API and migration services keep using the `fa`-free `app` stage, so no host bind mount,
+derived image or undocumented `PATH` entry is needed.
+
+| #   | Type              | Status | Command or artifact                              | Reason                                                                                                                                                                                                                     |
+| --- | ----------------- | ------ | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Unit tests        | run    | `npm run test:unit`                              | 15 files / 117 tests pass.                                                                                                                                                                                                 |
+| 2   | Component tests   | run    | `npm run test:component`                         | 5 files / 36 tests against real PostgreSQL; no worker behavior changed.                                                                                                                                                    |
+| 4   | Contract tests    | run    | `npm run test:contract`                          | 5 files / 36 tests, including a new preflight test for `FA_EXECUTABLE_NOT_FOUND`, `FA_MODEL_MISSING`, `FA_CREDENTIALS_UNCONFIGURED` and `FA_CREDENTIAL_MISSING` that also asserts no credential value appears in an error. |
+| 5   | Acceptance tests  | run    | `npm run test:acceptance` on the release overlay | Packaged Compose deployment: dispatch, gates/review, pre-approval merge denial, human approval and merge passed (run `f789a180-…`, merged `bf290c7d…`).                                                                    |
+| 5b  | Acceptance (live) | skip   | `npm run test:acceptance:live`                   | No provider credential is available in this environment (`OPENCODE_API_KEY`/`FPT_API_KEY` absent); host `fa` auth may not be mounted. The packaged CLI and preflight path is verified; the live model call remains `RR-7`. |
+| 7   | Smoke tests       | run    | `npm run test:smoke` on the release overlay      | postgres/api/worker/web healthy, migrate exited 0, readiness 200, web 200, and the worker `fa` preflight passed 7/7 checks.                                                                                                |
+| 10  | Mutation tests    | run    | `npm run test:mutation`                          | 99.15% (116 killed, 1 survived); the mutated core files are unchanged.                                                                                                                                                     |
+| 12  | Static analysis   | run    | `npm run typecheck`                              | Strict TypeScript passes.                                                                                                                                                                                                  |
+| 13  | Lint / formatting | run    | `npm run lint`; `npm run format:check`           | ESLint and Prettier pass (3 pre-existing React hook warnings remain).                                                                                                                                                      |
+| 14  | Coverage tests    | run    | `npm run test:coverage`                          | 86.33% statements / 90.46% lines / 76.46% branches / 83.66% functions; thresholds pass.                                                                                                                                    |
+| 19  | Penetration tests | run    | `npm run test:security`                          | 6 files / 21 tests pass (credential forwarding, merge authorization, ingress, injection and XSS boundaries).                                                                                                               |
+| 20  | Threat modeling   | run    | Design `securityReview`; secret inspection       | Exact npm pin and MIT license; no credential at build time; worker stays unprivileged with `cap_drop: ALL`, `no-new-privileges`, no Docker socket and no host HOME/auth mount; the preflight prints names only.            |
+| 21  | Dependency audit  | run    | `npm run audit`                                  | 0 high/critical; the 12 moderate dev-tool advisories are pre-existing (`RR-4`).                                                                                                                                            |
+
+Real-artifact evidence:
+
+- `npm run release:images` builds `orbit-app:0.1.0-rc.3` (290 MB, `command -v fa` → `NO_FA`) and
+  `orbit-worker:0.1.0-rc.3` (424 MB, `fa --version` → `0.4.0`); it runs `scripts/fa-preflight.mjs`
+  inside the worker image (7/7) and validates `compose.release.yaml` for 6 services with
+  `pull_policy: never`.
+- `npm run release:drill -- --staging /tmp/orbit-43-release` passes from the assembled bundle:
+  checksums and manifest provenance, pinned image ids, `up --no-build`, worker `fa` preflight 7/7,
+  acceptance run `b7cda06c-…` with a pre-approval merge denial and merge `65fbaa6a…`, and a verified
+  backup with 0 alerts.
+- The worker `fa` path is `/usr/local/bin/fa` on the default `PATH`; `ORBIT_FA_EXECUTABLE` can still
+  override it. No `HOME`, auth file or Docker socket is mounted.
+- Not run: a live `fa` acceptance against the packaged deployment, because no provider credential
+  is available to the environment. This is the precise external blocker, not an image/preflight
+  gap; supplying `OPENCODE_API_KEY` by name is the remaining operator step.

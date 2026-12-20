@@ -63,7 +63,16 @@ while (Date.now() < deadline) {
       throw new Error(`Unexpected web response: HTTP ${webResponse.status}`);
     }
 
+    // The packaged worker must be able to run the supported fa CLI. This is a
+    // version/config preflight only: no model call and no provider credential.
+    const { stdout: faPreflight } = await execFileAsync('docker', ['compose', 'exec', '-T', 'worker', 'node', 'scripts/fa-preflight.mjs'], {
+      maxBuffer: 1_048_576,
+    });
+    const faSummary = faPreflight.trim().split('\n').at(-1) ?? '';
+    if (!/^passed \d+\/\d+ checks$/.test(faSummary)) throw new Error(`Worker fa preflight did not pass: ${faSummary}`);
+
     console.log('Compose services healthy: postgres, api, worker, web; migrate exited 0.');
+    console.log(`Worker fa preflight: ${faSummary}`);
     console.log(`GET ${baseUrl}/health/ready`);
     console.log(`HTTP ${ready.response.status}`);
     console.log(JSON.stringify(ready.body));

@@ -232,10 +232,33 @@ The release path uses the deterministic fake agent. Real `fa` runs are a separat
 activity: they are never part of CI or the release gate, and this runbook claims no live-model
 success. `fa` is the `pi` coding CLI (verified against 0.4.0).
 
-The release worker image does **not** include the `fa` executable (`command -v fa` returns nothing).
-To use real-agent mode with the packaged deployment, the operator must provide `fa` in the worker
-environment (for example a bind-mounted binary or a derived image) in addition to the credentials
-below. This is the F2 finding of the issue #29 rehearsal.
+### Bundled fa CLI (issue #43)
+
+The release worker image **includes** the `fa` CLI, so real-agent mode needs no host binary, bind
+mount or derived image:
+
+- Package: the public npm package [`@uranium89/fa`](https://www.npmjs.com/package/@uranium89/fa),
+  pinned exactly to **0.4.0** in `Dockerfile` (`ARG FA_VERSION`). The license is MIT.
+- The `worker` build stage installs it globally, so `/usr/local/bin/fa` is on the default `PATH`
+  of the unprivileged `node` user. The build fails if `fa --version` does not match the pin.
+- Cost: the worker image is about 135 MB larger than the API image (424 MB vs 290 MB); the CLI
+  and its production dependencies occupy about 184 MB installed. The API and migration images do
+  not include it, and the release manifest pins each image id separately.
+- No host `HOME`, auth file or Docker socket is mounted. Credentials still arrive only as named
+  environment variables (below). `ORBIT_FA_EXECUTABLE` remains available for a custom CLI path.
+
+Check the packaged CLI and the adapter preflight (no model call, no credentials):
+
+```sh
+docker compose exec -T worker fa --version
+docker compose exec -T worker node scripts/fa-preflight.mjs
+```
+
+The preflight prints the version and path, proves that a fully configured adapter passes, and
+asserts the actionable failures `FA_EXECUTABLE_NOT_FOUND`, `FA_MODEL_MISSING`,
+`FA_CREDENTIALS_UNCONFIGURED` and `FA_CREDENTIAL_MISSING` (variable names only, never values).
+`scripts/smoke.mjs` runs it automatically against the Compose worker, and the release drill runs
+it inside the installed release image.
 
 ### Supported credential path
 

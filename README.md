@@ -74,6 +74,7 @@ Compose reads `.env` automatically. Missing required values fail interpolation b
 | `ORBIT_AGENT_MODE`            | no       | `fake`              | `fake` (no model) or `fa` (real agent)                           |
 | `ORBIT_FA_MODEL`              | fa only  | none                | Model id for `fa --model`; required in `fa` mode                 |
 | `ORBIT_FA_PROVIDER`           | no       | none                | Provider id for `fa --provider`                                  |
+| `ORBIT_FA_EXECUTABLE`         | no       | `fa`                | `fa` CLI path; the release worker image bundles the pinned CLI   |
 | `ORBIT_FA_CREDENTIAL_ENV`     | fa only  | none                | Comma-separated credential variable NAMES forwarded only to `fa` |
 | `ORBIT_FA_OUTPUT_MODE`        | no       | `json`              | `json` (prompt argv) or `rpc` (prompt on stdin)                  |
 | `ORBIT_FA_ALLOW_AMBIENT_AUTH` | no       | `false`             | `true` only for a provider that needs no credentials             |
@@ -156,7 +157,7 @@ Dispatch is idempotent per `(project, Idempotency-Key)`: concurrent duplicates b
 
 ## Agent execution and event streaming
 
-The worker leases a run, clones the project into a fresh temporary workspace, and executes the selected adapter there. The deterministic fake agent is the default and reproduces the whole vertical slice without a model call; the `fa` adapter runs the real CLI as `fa --mode json --print --no-session [--provider … --model …] <prompt>` (or `--mode rpc` with the prompt sent as an RPC command on stdin).
+The worker leases a run, clones the project into a fresh temporary workspace, and executes the selected adapter there. The deterministic fake agent is the default and reproduces the whole vertical slice without a model call; the `fa` adapter runs the real CLI as `fa --mode json --print --no-session [--provider … --model …] <prompt>` (or `--mode rpc` with the prompt sent as an RPC command on stdin). The release worker image bundles the pinned `fa` CLI (`@uranium89/fa` 0.4.0, MIT); `ORBIT_FA_EXECUTABLE` overrides it for a custom installation.
 
 Agent and gate processes do not inherit the worker environment. Only `PATH`, locale, timezone and terminal variables are forwarded; `HOME`, `TMPDIR` and XDG directories are created inside the workspace, and database URLs, Docker endpoints, proxies and tokens are absent. In real-agent mode the provider credentials explicitly named in `ORBIT_FA_CREDENTIAL_ENV` are added to the `fa` child only; quality gates and every other child never receive them. Credentials are environment values, never argv, and are redacted before persistence. The workspace path is checked for traversal and symlink escapes, `prlimit` applies configurable CPU, file-size, open-file and core limits, and the timeout kills the whole process group.
 

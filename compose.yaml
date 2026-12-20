@@ -28,6 +28,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      target: app
     command: ['npm', 'run', 'db:migrate']
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-orbit}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-orbit}
@@ -44,6 +45,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      target: app
     command: ['npm', 'run', 'start', '-w', '@orbit/api']
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-orbit}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-orbit}
@@ -83,6 +85,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      target: worker
     command: ['npm', 'run', 'start', '-w', '@orbit/worker']
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-orbit}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-orbit}

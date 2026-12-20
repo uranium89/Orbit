@@ -21,7 +21,8 @@ const staging = resolve(root, process.env.ORBIT_RELEASE_STAGING ?? 'release');
 mkdirSync(staging, { recursive: true });
 
 const definitions = [
-  { service: 'app', dockerfile: 'Dockerfile' },
+  { service: 'app', dockerfile: 'Dockerfile', target: 'app' },
+  { service: 'worker', dockerfile: 'Dockerfile', target: 'worker' },
   { service: 'ops', dockerfile: 'Dockerfile.ops' },
   { service: 'web', dockerfile: 'apps/web/Dockerfile' },
 ];
@@ -33,10 +34,22 @@ function imageId(tag) {
 const images = [];
 for (const definition of definitions) {
   const tag = `orbit-${definition.service}:${version}`;
-  console.log(`Building ${tag} from ${definition.dockerfile}`);
-  execFileSync('docker', ['build', '-t', tag, '-f', definition.dockerfile, '.'], { cwd: root, stdio: 'inherit' });
+  console.log(`Building ${tag} from ${definition.dockerfile}${definition.target ? ` (target ${definition.target})` : ''}`);
+  execFileSync('docker', ['build', '-t', tag, '-f', definition.dockerfile, ...(definition.target ? ['--target', definition.target] : []), '.'], {
+    cwd: root,
+    stdio: 'inherit',
+  });
   images.push({ service: definition.service, tag, id: imageId(tag), source: 'release' });
 }
+
+// The worker image must carry a working, pinned fa CLI and pass the same
+// preflight matrix the packaged deployment runs. No model call, no credentials.
+const faPreflight = execFileSync('docker', ['run', '--rm', `orbit-worker:${version}`, 'node', 'scripts/fa-preflight.mjs'], {
+  cwd: root,
+  encoding: 'utf8',
+});
+console.log(faPreflight.trim());
+if (!/passed (\d+)\/\1 checks/.test(faPreflight)) throw new Error('The worker image fa preflight did not pass every check.');
 
 // The database is an upstream image: pin the explicit version tag, ship it in
 // the archive and record its id so a host never pulls a different one.
@@ -67,7 +80,7 @@ const expected = {
   postgres: postgresTag,
   migrate: `orbit-app:${version}`,
   api: `orbit-app:${version}`,
-  worker: `orbit-app:${version}`,
+  worker: `orbit-worker:${version}`,
   ops: `orbit-ops:${version}`,
   web: `orbit-web:${version}`,
 };
