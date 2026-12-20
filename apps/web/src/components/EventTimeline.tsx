@@ -1,4 +1,5 @@
 import type { RunEventDto } from '@orbit/contracts';
+import { Card, Typography } from 'antd';
 
 import { formatDate } from '../format';
 
@@ -11,12 +12,19 @@ function summarize(event: RunEventDto): string {
   return '';
 }
 
+/**
+ * Event payloads are agent-controlled text. They are rendered as text nodes
+ * only, never as markup, and no icon component is used here so the stored-XSS
+ * regression can assert the output is inert.
+ */
 export function EventTimeline({ events }: { events: RunEventDto[] }) {
   return (
-    <section className="panel" aria-labelledby="timeline-title">
-      <h2 id="timeline-title">Timeline</h2>
+    <Card aria-labelledby="timeline-title">
+      <Typography.Title level={2} id="timeline-title">
+        Timeline
+      </Typography.Title>
       {events.length === 0 ? (
-        <p className="muted">Waiting for the first event. The worker streams progress here.</p>
+        <Typography.Text type="secondary">Waiting for the first event. The worker streams progress here.</Typography.Text>
       ) : (
         <ol className="timeline" aria-live="polite">
           {events.map((event) => {
@@ -24,12 +32,12 @@ export function EventTimeline({ events }: { events: RunEventDto[] }) {
             return (
               <li key={event.sequence} className="timeline-entry">
                 <div className="timeline-head">
-                  <span className="timeline-type">{event.type}</span>
-                  <time className="muted" dateTime={event.createdAt}>
-                    {formatDate(event.createdAt)}
-                  </time>
+                  <Typography.Text strong>{event.type}</Typography.Text>
+                  <Typography.Text type="secondary" className="timeline-time">
+                    <time dateTime={event.createdAt}>{formatDate(event.createdAt)}</time>
+                  </Typography.Text>
                 </div>
-                {summary && <p className="timeline-summary">{summary}</p>}
+                {summary && <Typography.Paragraph className="timeline-summary">{summary}</Typography.Paragraph>}
                 <details>
                   <summary>Payload</summary>
                   <pre className="payload">{JSON.stringify(event.payload, null, 2)}</pre>
@@ -39,6 +47,6 @@ export function EventTimeline({ events }: { events: RunEventDto[] }) {
           })}
         </ol>
       )}
-    </section>
+    </Card>
   );
 }

@@ -1,5 +1,7 @@
+import { Typography } from 'antd';
+
 export function DiffView({ diff }: { diff: string }) {
-  if (!diff.trim()) return <p className="muted">No diff was captured for this run.</p>;
+  if (!diff.trim()) return <Typography.Text type="secondary">No diff was captured for this run.</Typography.Text>;
   return (
     <pre className="diff" tabIndex={0} aria-label="Exact diff of the agent change">
       {diff.split('\n').map((line, index) => {
