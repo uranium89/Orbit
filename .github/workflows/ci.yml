@@ -239,10 +239,10 @@ jobs:
         run: node scripts/desktop-artifact.mjs
       - name: Packaged AppImage window smoke under xvfb (full workflow)
         run: |
-          cd apps/desktop/release
+          cd "$GITHUB_WORKSPACE/apps/desktop/release"
           ./Orbit-*.AppImage --appimage-extract
-          cd ../..
-          xvfb-run -a env ORBIT_DESKTOP_WINDOW_TARGET="$PWD/apps/desktop/release/squashfs-root/AppRun" ORBIT_DESKTOP_WINDOW_WORKFLOW=1 node scripts/desktop-window-smoke.mjs
+          cd "$GITHUB_WORKSPACE"
+          xvfb-run -a env ORBIT_DESKTOP_WINDOW_TARGET="$GITHUB_WORKSPACE/apps/desktop/release/squashfs-root/AppRun" ORBIT_DESKTOP_WINDOW_WORKFLOW=1 node scripts/desktop-window-smoke.mjs
       - name: Upload release artifacts (AppImage, deb, checksums, inspection report)
         if: always()
         uses: actions/upload-artifact@v4
