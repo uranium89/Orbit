@@ -12,19 +12,43 @@ troubleshooting table rather than an ad-hoc fix.
   scripts and Playwright; the application itself runs in the containers (Node 24).
 - `git`, `curl`, `openssl`, and port `8080` free (or set `ORBIT_HTTP_PORT`).
 
-## 1. Get the release
+## 1. Get the release artifacts
+
+Download the `release-candidate-<version>` bundle from the release workflow run
+(Actions -> Release candidate -> Artifacts) or from the GitHub prerelease assets:
 
 ```sh
-git clone https://github.com/uranium89/Orbit.git
-cd Orbit
-git checkout main
-npm ci
+mkdir orbit-release && cd orbit-release
+gh run download <run-id> -n release-candidate-<version>
+# or, once the prerelease exists:
+# gh release download v<version> --pattern '*'
+```
+
+The bundle contains `orbit-images-<version>.tar`, `orbit-source-<version>.tar.gz`,
+`compose.yaml`, `compose.release.yaml`, `.env.example`, the desktop installers, `MANIFEST.json`,
+`SHA256SUMS` and `release-notes.md`. Verify it before using anything:
+
+```sh
+sha256sum -c SHA256SUMS
+```
+
+The manifest records the source commit and tree, the container image ids and every artifact hash.
+A mismatch means the download is corrupt or was modified: do not install it.
+
+To run the smoke/acceptance/browser checks you also need the exact tagged source and its dev
+dependencies. Keep that checkout separate from the deployment directory:
+
+```sh
+git clone --branch v<version> --depth 1 https://github.com/uranium89/Orbit.git orbit-src
+cd orbit-src && npm ci
 ```
 
 `npm ci` must finish without modifying `package-lock.json`. Playwright is a dev dependency; its
 browser binary is installed in step 6.
 
 ## 2. Configure the environment
+
+Run this in the deployment directory (`orbit-release`), next to the downloaded `compose.yaml`:
 
 ```sh
 cp .env.example .env
@@ -52,24 +76,29 @@ Paste those values into `.env` (or export them for a one-off run). Requirements:
 
 Missing required values fail `docker compose` interpolation before any container starts.
 
-## 3. Start the stack
+## 3. Install the release images and start the stack
 
 ```sh
-docker compose up --build -d
+docker load -i orbit-images-<version>.tar
+export ORBIT_RELEASE_VERSION=<version>
+docker compose -f compose.yaml -f compose.release.yaml up --no-build -d
 ```
 
-Expected: `postgres` becomes healthy, the one-shot `migrate` service exits `0`, then `api` and
-`worker` become healthy and `web` starts. The first build downloads the base images and takes
-several minutes.
+`compose.release.yaml` pins `pull_policy: never` and `--no-build` forbids a source build, so the
+host runs exactly the images whose ids are in `MANIFEST.json`. With `ORBIT_RELEASE_VERSION` unset
+Compose fails before starting anything; a missing image fails instead of being built or pulled.
 
-For a controlled self-hosted beta behind TLS, use the HTTPS ingress profile instead of the plain
-HTTP stack:
+Expected: `postgres` becomes healthy, the one-shot `migrate` service exits `0`, then `api` and
+`worker` become healthy and `web` starts.
+
+For a controlled self-hosted beta behind TLS, add the HTTPS ingress profile to the same release
+overlay:
 
 ```sh
 ORBIT_PUBLIC_ORIGIN=https://orbit.example.com \
 ORBIT_TLS_CERT_FILE=/etc/orbit/tls/fullchain.pem \
 ORBIT_TLS_KEY_FILE=/etc/orbit/tls/privkey.pem \
-docker compose -f compose.yaml -f compose.https.yaml up --build -d
+docker compose -f compose.yaml -f compose.release.yaml -f compose.https.yaml up --no-build -d
 ```
 
 The TLS port defaults to loopback (`127.0.0.1:8443`); set `ORBIT_HTTPS_BIND` only when you
@@ -80,8 +109,13 @@ mounted read-only; never commit them. Validate with `npm run verify:production-p
 
 ## 4. Verify the deployment (smoke)
 
+Run `docker compose` from the deployment directory, and the npm scripts from the tagged
+`orbit-src` checkout with the deployment values exported (they are never printed):
+
 ```sh
-docker compose ps -a
+docker compose -f compose.yaml -f compose.release.yaml ps -a
+set -a; . /path/to/orbit-release/.env; set +a
+cd /path/to/orbit-src
 npm run test:smoke
 ```
 
@@ -142,11 +176,36 @@ backup before an upgrade:
 docker compose --profile ops run --rm ops npm run db:backup
 ```
 
-## 9. Stop or reset
+## 9. Roll back to the previous release
+
+Rollback restores the previous image archive and, when the release applied a migration, the
+pre-upgrade database backup. Keep the previous bundle (`orbit-images-<previous>.tar`,
+`MANIFEST.json`, `SHA256SUMS`) and its pre-upgrade backup until the new release is accepted.
 
 ```sh
-docker compose down      # keeps data
-docker compose down -v   # erases the local database and managed repositories
+# 1. Stop the application and restore the pre-upgrade backup (docs/operations-runbook.md).
+docker compose -f compose.yaml -f compose.release.yaml stop api worker web
+docker compose --profile ops run --rm ops npm run db:rollback -- --backup /data/backups/backup-... --confirm
+
+# 2. Install and start the previous release images.
+docker load -i orbit-images-<previous>.tar
+export ORBIT_RELEASE_VERSION=<previous>
+docker compose -f compose.yaml -f compose.release.yaml up --no-build -d
+
+# 3. Re-run the smoke check and sign in again.
+npm run test:smoke
+```
+
+Starting an older application against a newer schema fails closed with
+`DATABASE_SCHEMA_INCOMPATIBLE`; that is the guard, not a reason to edit `schema_migrations` by hand.
+The first release has no earlier release to roll back to, so this procedure is documented and
+rehearsed as far as the artifacts allow, not yet exercised against two published versions.
+
+## 10. Stop or reset
+
+```sh
+docker compose -f compose.yaml -f compose.release.yaml down      # keeps data
+docker compose -f compose.yaml -f compose.release.yaml down -v   # erases the local database and managed repositories
 ```
 
 ## Troubleshooting
@@ -156,6 +215,9 @@ docker compose down -v   # erases the local database and managed repositories
 | `Set POSTGRES_PASSWORD in .env` (or another `:?` message) | A required value is empty. Fill it in `.env`; do not bypass interpolation.                                         |
 | `Invalid ... configuration` naming a variable             | The value violates the documented constraint (length, URL protocol, enum). Fix the value, not the check.           |
 | `permission denied` talking to the Docker socket          | Add the user to the `docker` group and re-login, or run with `sudo`.                                               |
+| `sha256sum: ... FAILED`                                   | The bundle is corrupt or was modified. Download it again; never install it.                                        |
+| `Set ORBIT_RELEASE_VERSION ...`                           | Export the version from the bundle (`export ORBIT_RELEASE_VERSION=<version>`) before Compose.                      |
+| `No such image: orbit-app:<version>`                      | `docker load -i orbit-images-<version>.tar` did not run or failed; load the archive from the verified bundle.      |
 | `port is already allocated` for 8080                      | Set `ORBIT_HTTP_PORT=8081` in `.env` and in the shell before running scripts.                                      |
 | `migrate` exits non-zero                                  | `docker compose logs migrate`; usually a bad `POSTGRES_PASSWORD` (non URL-safe) or a PostgreSQL startup issue.     |
 | `api`/`worker` unhealthy                                  | `docker compose logs api worker`; check database readiness and that the migration completed.                       |

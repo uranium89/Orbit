@@ -9,6 +9,11 @@ For the complete fresh-host procedure (supported host, credentials, smoke, brows
 [`docs/release-evidence.md`](./docs/release-evidence.md). Backup, restore, upgrade and rollback procedures are in
 [`docs/operations-runbook.md`](./docs/operations-runbook.md).
 
+Release candidates are versioned and changelogged with `npm run release:prepare`, packaged as immutable
+images with `npm run release:images` and a checksummed manifest with `npm run release:manifest`, and
+validated from the artifacts alone with `npm run release:drill`. See
+[`docs/release-candidate.md`](./docs/release-candidate.md) for the current candidate and its evidence.
+
 - Linux with Docker Engine and Docker Compose v2
 - Node.js 22.19 or newer and npm (Node.js 24 is used in the containers)
 

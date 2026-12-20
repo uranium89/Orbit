@@ -53,7 +53,12 @@
     "package:desktop:dir": "npm run package:dir -w @orbit/desktop",
     "test:desktop:unit": "vitest run tests/desktop",
     "verify:production-profile": "node scripts/production-profile-check.mjs",
-    "verify:production-smoke": "node scripts/production-smoke.mjs"
+    "verify:production-smoke": "node scripts/production-smoke.mjs",
+    "release:prepare": "node scripts/release.mjs prepare",
+    "release:images": "node scripts/release-images.mjs",
+    "release:manifest": "node scripts/release.mjs manifest",
+    "release:verify": "node scripts/release.mjs verify",
+    "release:drill": "node scripts/release-drill.mjs"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.11.1",

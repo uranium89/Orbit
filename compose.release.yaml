@@ -1,0 +1,31 @@
+# Release overlay: run the exact images from a release archive, never a source build.
+#
+#   docker load -i orbit-images-<version>.tar
+#   ORBIT_RELEASE_VERSION=<version> docker compose -f compose.yaml -f compose.release.yaml up --no-build -d
+#
+# `--no-build` forbids Compose from using the `build:` sections in compose.yaml
+# and `pull_policy: never` forbids pulling a different image, so the host runs
+# exactly the images whose ids are recorded in MANIFEST.json. The archive and
+# the manifest are verified with SHA256SUMS before installation.
+x-orbit-release-image: &orbit-release-image
+  pull_policy: never
+
+services:
+  postgres:
+    image: postgres:18.1-alpine
+    <<: *orbit-release-image
+  migrate:
+    image: orbit-app:${ORBIT_RELEASE_VERSION:?Set ORBIT_RELEASE_VERSION to the release version}
+    <<: *orbit-release-image
+  api:
+    image: orbit-app:${ORBIT_RELEASE_VERSION:?Set ORBIT_RELEASE_VERSION to the release version}
+    <<: *orbit-release-image
+  worker:
+    image: orbit-app:${ORBIT_RELEASE_VERSION:?Set ORBIT_RELEASE_VERSION to the release version}
+    <<: *orbit-release-image
+  ops:
+    image: orbit-ops:${ORBIT_RELEASE_VERSION:?Set ORBIT_RELEASE_VERSION to the release version}
+    <<: *orbit-release-image
+  web:
+    image: orbit-web:${ORBIT_RELEASE_VERSION:?Set ORBIT_RELEASE_VERSION to the release version}
+    <<: *orbit-release-image
