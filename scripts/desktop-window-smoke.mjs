@@ -105,6 +105,13 @@ async function evaluate(cdp, expression) {
   return result.result.value;
 }
 
+function redact(text) {
+  return text
+    .replaceAll(/postgresql:\/\/[^\s"']+/g, 'postgresql://[REDACTED]')
+    .replaceAll(/orbit_session=[^;\s]+/g, 'orbit_session=[REDACTED]')
+    .replaceAll(/(password|secret)(["']?\s*[:=]\s*["']?)[^\s"',}]+/gi, '$1$2[REDACTED]');
+}
+
 const PROBE_EXPRESSION = `(async () => {
   const bridge = window.orbitDesktop;
   return {
@@ -198,7 +205,12 @@ try {
     let cdp;
     let quitFailure;
     try {
-      const page = await waitForPageTarget(port);
+      let page;
+      try {
+        page = await waitForPageTarget(port);
+      } catch (error) {
+        throw new Error(`${error instanceof Error ? error.message : String(error)}\n--- Electron stderr (tail) ---\n${redact(stderr).slice(-4_000)}`);
+      }
       cdp = await Cdp.connect(page.webSocketDebuggerUrl);
       const origin = new URL(page.url).origin;
 
