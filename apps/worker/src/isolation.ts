@@ -2,7 +2,10 @@ import { existsSync, mkdirSync, realpathSync } from 'node:fs';
 import { isAbsolute, relative, resolve } from 'node:path';
 
 /** The only host variables an agent may inherit. Everything else is dropped. */
-export const AGENT_ENV_ALLOWLIST = ['PATH', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TZ', 'TERM'] as const;
+// ELECTRON_RUN_AS_NODE and LD_LIBRARY_PATH are runtime plumbing, not credentials:
+// the desktop app runs the backend under Electron, so the fake agent child is
+// the Electron binary in Node mode and may need the AppImage's library path.
+export const AGENT_ENV_ALLOWLIST = ['PATH', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TZ', 'TERM', 'ELECTRON_RUN_AS_NODE', 'LD_LIBRARY_PATH'] as const;
 
 export interface AgentWorkspacePaths {
   root: string;

@@ -51,7 +51,7 @@ export async function findFreePort(options: { start: number; host?: string; isFr
   }
   throw new PortUnavailableError(
     `No free port found for ${label} in range ${start}-${last} on ${host}. ` +
-      'Set ORBIT_DESKTOP_API_PORT, ORBIT_DESKTOP_WORKER_PORT or ORBIT_DESKTOP_UI_PORT to a free port, or close the process using it.',
+      'Set ORBIT_DESKTOP_API_PORT or ORBIT_DESKTOP_WORKER_PORT to a free port, or close the process using it.',
   );
 }
 
@@ -59,15 +59,16 @@ export async function findFreePort(options: { start: number; host?: string; isFr
  * Validates an explicitly configured port. Unlike `findFreePort` this fails
  * instead of silently moving, because the user asked for a specific port.
  */
-export async function requireFreePort(port: number, options: { label: string; host?: string; isFree?: PortChecker }): Promise<number> {
+export async function requireFreePort(port: number, options: { label: string; envName?: string; host?: string; isFree?: PortChecker }): Promise<number> {
   const { label, host = LOOPBACK, isFree } = options;
+  const override = options.envName ?? 'ORBIT_DESKTOP_*_PORT';
   if (!Number.isInteger(port) || port < 1 || port > 65_535) {
     throw new PortUnavailableError(`${label} cannot start: port must be an integer between 1 and 65535 (received ${port}).`, port);
   }
   const check = isFree ?? ((candidate: number) => isPortFree(candidate, host));
   if (!(await check(port))) {
     throw new PortUnavailableError(
-      `${label} cannot start: port ${port} on ${host} is already in use. Close the process using it, or set the matching ORBIT_DESKTOP_*_PORT variable to a free port.`,
+      `${label} cannot start: port ${port} on ${host} is already in use. Close the process using it, or set ${override} to a free port.`,
       port,
     );
   }

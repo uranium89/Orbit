@@ -32,6 +32,7 @@ describe('desktop port selection', () => {
     expect(error).toBeInstanceOf(PortUnavailableError);
     expect((error as Error).message).toContain('4000-4002');
     expect((error as Error).message).toContain('ORBIT_DESKTOP');
+    expect((error as Error).message).not.toContain('ORBIT_DESKTOP_UI_PORT');
     expect(probe.checked).toEqual([4000, 4001, 4002]);
   });
 
@@ -39,8 +40,15 @@ describe('desktop port selection', () => {
     await expect(findFreePort({ start: 0, isFree: async () => true })).rejects.toThrow(/between 1 and 65535/);
   });
 
-  it('requires an explicit port to be free and names the service', async () => {
-    await expect(requireFreePort(3000, { label: 'Orbit API', isFree: async () => false })).rejects.toThrow(/Orbit API.*3000/);
+  it('requires an explicit port to be free and names the service and its override variable', async () => {
+    const error = await requireFreePort(3000, { label: 'Orbit API', envName: 'ORBIT_DESKTOP_API_PORT', isFree: async () => false }).catch(
+      (caught: unknown) => caught,
+    );
+    expect(error).toBeInstanceOf(PortUnavailableError);
+    expect((error as Error).message).toMatch(/Orbit API/);
+    expect((error as Error).message).toMatch(/3000/);
+    expect((error as Error).message).toMatch(/ORBIT_DESKTOP_API_PORT/);
+    expect((error as PortUnavailableError).port).toBe(3000);
     await expect(requireFreePort(3000, { label: 'Orbit API', isFree: async () => true })).resolves.toBe(3000);
   });
 

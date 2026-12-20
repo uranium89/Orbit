@@ -53,6 +53,16 @@ describe('agent environment isolation', () => {
     ).toBe(true);
   });
 
+  it('forwards the Electron runtime variables the desktop fake agent needs', async () => {
+    const directory = await workspace();
+    const environment = buildAgentEnvironment({
+      base: { PATH: '/usr/bin', ELECTRON_RUN_AS_NODE: '1', LD_LIBRARY_PATH: '/opt/Orbit/lib' },
+      workspace: directory,
+    });
+    expect(environment.ELECTRON_RUN_AS_NODE).toBe('1');
+    expect(environment.LD_LIBRARY_PATH).toBe('/opt/Orbit/lib');
+  });
+
   it('forwards only explicitly named provider credentials to the agent child', async () => {
     const directory = await workspace();
     const base = {

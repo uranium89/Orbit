@@ -63,7 +63,7 @@ describe('desktop bootstrap paths', () => {
       webRoot: '/repo/apps/web/dist',
     });
 
-    const production = resolveRuntimeLayout({ appPath: '/opt/Orbit/resources/app.asar', resourcesPath: '/opt/Orbit/resources', isPackaged: true });
+    const production = resolveRuntimeLayout({ appPath: '/opt/Orbit/resources/app', resourcesPath: '/opt/Orbit/resources', isPackaged: true });
     expect(production).toMatchObject({
       backendRoot: '/opt/Orbit/resources/backend',
       apiEntry: '/opt/Orbit/resources/backend/api.mjs',
@@ -111,6 +111,30 @@ describe('desktop settings bootstrap', () => {
       agentMode: 'fa',
       sessionSecret: first.settings.sessionSecret,
     });
+  });
+
+  it('tells the user to upgrade Orbit when the settings file comes from a newer version', async () => {
+    const root = await userData();
+    const paths = resolveDesktopPaths(root);
+    await ensureDesktopDirectories(paths);
+    await writeFile(
+      paths.settingsFile,
+      JSON.stringify({
+        schemaVersion: SETTINGS_SCHEMA_VERSION + 1,
+        adminEmail: 'a@b.c',
+        adminPassword: 'password-123',
+        sessionSecret: 'x'.repeat(32),
+        databasePassword: 'y'.repeat(16),
+        agentMode: 'fake',
+      }),
+      { mode: 0o600 },
+    );
+
+    const error = await loadOrCreateSettings({ userData: root }).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(DesktopSettingsError);
+    expect((error as Error).message).toMatch(/newer version of Orbit/i);
+    expect((error as Error).message).toMatch(/upgrade/i);
+    expect((error as Error).message).toContain(paths.settingsFile);
   });
 
   it('rejects a corrupt or outdated settings file without echoing its contents', async () => {

@@ -1,0 +1,273 @@
+/**
+ * Real Electron window smoke for the desktop app.
+ *
+ * Launches the Electron shell (or a packaged executable via
+ * ORBIT_DESKTOP_WINDOW_TARGET) under the current display - use
+ * `xvfb-run -a node scripts/desktop-window-smoke.mjs` on a headless host -
+ * with an isolated XDG_CONFIG_HOME. It inspects the live renderer over the
+ * Chrome DevTools Protocol instead of adding test hooks to production code:
+ *
+ * - the window really loaded the loopback UI origin and rendered the app;
+ * - the renderer has no require/process/module and only the three-method
+ *   orbitDesktop bridge, and no secret from settings.json is visible to it;
+ * - the proxied API is reachable from the renderer, and the backend reports
+ *   the API and worker as running;
+ * - a second launch on the same userData (the upgrade path) keeps the project
+ *   created by the first launch and the settings file byte-for-byte;
+ * - a graceful quit stops embedded PostgreSQL and leaves no orphan process.
+ */
+import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { assert, assertPersisted, exerciseWorkflow, findProcesses, waitFor } from './desktop-smoke-lib.mjs';
+
+const appPath = fileURLToPath(new URL('../apps/desktop', import.meta.url));
+const defaultElectron = fileURLToPath(new URL('../node_modules/electron/dist/electron', import.meta.url));
+const target = process.env.ORBIT_DESKTOP_WINDOW_TARGET;
+const executable = target ? resolve(target) : defaultElectron;
+const runs = Number(process.env.ORBIT_DESKTOP_WINDOW_RUNS ?? '2');
+const useSandbox = process.env.ORBIT_DESKTOP_WINDOW_SANDBOX === '1';
+const workflowMode = process.env.ORBIT_DESKTOP_WINDOW_WORKFLOW === '1';
+
+function freePort() {
+  return new Promise((resolvePort, reject) => {
+    const server = createServer();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      if (address === null || typeof address === 'string') return reject(new Error('no TCP address'));
+      server.close(() => resolvePort(address.port));
+    });
+  });
+}
+
+class Cdp {
+  #pending = new Map();
+  #nextId = 1;
+
+  constructor(ws) {
+    this.ws = ws;
+    ws.addEventListener('message', (event) => {
+      const message = JSON.parse(String(event.data));
+      const pending = this.#pending.get(message.id);
+      if (!pending) return;
+      this.#pending.delete(message.id);
+      if (message.error) pending.reject(new Error(message.error.message));
+      else pending.resolve(message.result);
+    });
+  }
+
+  static async connect(url) {
+    const ws = new WebSocket(url);
+    await new Promise((resolveOpen, reject) => {
+      ws.addEventListener('open', resolveOpen, { once: true });
+      ws.addEventListener('error', () => reject(new Error(`Could not connect to ${url}`)), { once: true });
+    });
+    return new Cdp(ws);
+  }
+
+  send(method, params = {}) {
+    const id = this.#nextId++;
+    return new Promise((resolveMessage, reject) => {
+      this.#pending.set(id, { resolve: resolveMessage, reject });
+      this.ws.send(JSON.stringify({ id, method, params }));
+    });
+  }
+
+  close() {
+    this.ws.close();
+  }
+}
+
+async function waitForPageTarget(port, { timeoutMs = 90_000 } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const targets = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+      const page = targets.find((candidate) => candidate.type === 'page' && String(candidate.url).startsWith('http://127.0.0.1'));
+      if (page) return page;
+    } catch {
+      // The debugging endpoint is not up yet.
+    }
+    await new Promise((done) => setTimeout(done, 500));
+  }
+  throw new Error(`The Electron window did not load a loopback page within ${timeoutMs}ms.`);
+}
+
+async function evaluate(cdp, expression) {
+  const result = await cdp.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+  if (result.exceptionDetails) throw new Error(`Renderer evaluation failed: ${result.exceptionDetails.text ?? 'unknown error'}`);
+  return result.result.value;
+}
+
+const PROBE_EXPRESSION = `(async () => {
+  const bridge = window.orbitDesktop;
+  return {
+    href: location.href,
+    origin: location.origin,
+    title: document.title,
+    rootChildren: document.getElementById('root')?.children.length ?? 0,
+    bodyText: (document.body?.innerText ?? '').slice(0, 500),
+    requireType: typeof require,
+    processType: typeof process,
+    moduleType: typeof module,
+    bridgeKeys: bridge ? Object.keys(bridge).sort() : [],
+    status: bridge ? await bridge.getStatus() : null,
+    health: await fetch('/health/ready').then((response) => response.status).catch(() => -1),
+  };
+})()`;
+
+/** The page target exists before React has mounted, so poll until the UI and backend are ready. */
+async function waitForProbe(cdp, { timeoutMs = 90_000 } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  let probe = await evaluate(cdp, PROBE_EXPRESSION);
+  while (Date.now() < deadline && !(probe.rootChildren > 0 && probe.status?.phase === 'ready')) {
+    await new Promise((done) => setTimeout(done, 500));
+    probe = await evaluate(cdp, PROBE_EXPRESSION);
+  }
+  return probe;
+}
+
+async function findUserData(configHome) {
+  const candidates = [];
+  const search = async (directory, depth) => {
+    if (depth > 4) return;
+    for (const entry of await readdir(directory, { withFileTypes: true }).catch(() => [])) {
+      if (!entry.isDirectory()) continue;
+      const path = join(directory, entry.name);
+      if (entry.name === 'data' || entry.name === 'logs') continue;
+      try {
+        await readFile(join(path, 'settings.json'));
+        candidates.push(path);
+      } catch {
+        await search(path, depth + 1);
+      }
+    }
+  };
+  await search(configHome, 0);
+  assert(candidates.length === 1, `expected exactly one Orbit userData directory under ${configHome}, found ${candidates.length}`);
+  return candidates[0];
+}
+
+async function api(base, path, options = {}) {
+  const { method = 'GET', cookie, body } = options;
+  const response = await fetch(`${base}${path}`, {
+    method,
+    headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(cookie ? { cookie } : {}) },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  const text = await response.text();
+  return { response, json: text ? JSON.parse(text) : undefined };
+}
+
+async function login(base, userData) {
+  const settings = JSON.parse(await readFile(join(userData, 'settings.json'), 'utf8'));
+  const { response, json } = await api(base, '/api/auth/login', { method: 'POST', body: { email: settings.adminEmail, password: settings.adminPassword } });
+  assert(response.status === 200, `renderer-origin login failed: HTTP ${response.status}`);
+  const cookie = (response.headers.get('set-cookie') ?? '').split(';')[0];
+  assert(cookie.startsWith('orbit_session='), 'login did not set the session cookie');
+  return { cookie, settings, user: json.user };
+}
+
+const configHome = await mkdtemp(join(tmpdir(), 'orbit-window-smoke-'));
+const settingsHashes = [];
+let projectId;
+let workflow;
+
+try {
+  for (let run = 1; run <= runs; run += 1) {
+    const port = await freePort();
+    const args = [appPath, `--remote-debugging-port=${port}`, ...(useSandbox ? [] : ['--no-sandbox'])];
+    if (target) args.splice(0, 1); // a packaged executable takes only Chromium switches
+    const child = spawn(executable, args, {
+      env: { ...process.env, XDG_CONFIG_HOME: configHome, ORBIT_AGENT_MODE: 'fake' },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let stderr = '';
+    child.stderr.on('data', (chunk) => {
+      stderr += chunk.toString('utf8');
+      if (stderr.length > 20_000) stderr = stderr.slice(-20_000);
+    });
+    child.stdout.on('data', () => undefined);
+
+    let cdp;
+    let quitFailure;
+    try {
+      const page = await waitForPageTarget(port);
+      cdp = await Cdp.connect(page.webSocketDebuggerUrl);
+      const origin = new URL(page.url).origin;
+
+      const probe = await waitForProbe(cdp);
+
+      assert(/^http:\/\/127\.0\.0\.1:\d+$/.test(probe.origin), `window did not load the loopback UI origin: ${probe.href}`);
+      assert(probe.rootChildren > 0, 'the renderer did not render the Orbit UI');
+      assert(probe.requireType === 'undefined', `renderer exposes require (${probe.requireType})`);
+      assert(probe.processType === 'undefined', `renderer exposes process (${probe.processType})`);
+      assert(probe.moduleType === 'undefined', `renderer exposes module (${probe.moduleType})`);
+      assert(
+        JSON.stringify(probe.bridgeKeys) === JSON.stringify(['getStatus', 'onStatus', 'retry']),
+        `unexpected preload bridge: ${probe.bridgeKeys.join(',')}`,
+      );
+      assert(probe.status?.phase === 'ready', `backend phase is ${probe.status?.phase}: ${probe.status?.message}`);
+      const services = (probe.status.services ?? []).map((service) => `${service.name}:${service.state}`).sort();
+      assert(JSON.stringify(services) === JSON.stringify(['api:running', 'worker:running']), `unexpected services: ${services.join(',')}`);
+      assert(probe.health === 200, `the API is not reachable through the UI origin from the renderer (HTTP ${probe.health})`);
+      console.log(`PASS window loaded ${origin} with the Orbit UI and a ready backend (run ${run}/${runs})`);
+
+      const userData = await findUserData(configHome);
+      const session = await login(origin, userData);
+      for (const secret of [session.settings.adminPassword, session.settings.sessionSecret, session.settings.databasePassword]) {
+        assert(!JSON.stringify(probe).includes(secret), 'a settings secret reached the renderer');
+      }
+      console.log('PASS renderer isolation: no Node globals, three-method bridge, no settings secret in the renderer');
+
+      const settingsRaw = await readFile(join(userData, 'settings.json'), 'utf8');
+      settingsHashes.push(createHash('sha256').update(settingsRaw).digest('hex'));
+
+      if (run === 1 && workflowMode) {
+        workflow = await exerciseWorkflow(origin, session.cookie);
+      } else if (run === 1) {
+        const { response, json } = await api(origin, '/api/projects', { method: 'POST', cookie: session.cookie, body: { name: 'Window smoke project' } });
+        assert(response.status === 201, `project creation failed: HTTP ${response.status}`);
+        projectId = json.project.id;
+        console.log(`PASS project created from the real window session (${projectId})`);
+      } else if (workflowMode) {
+        await assertPersisted(origin, session.cookie, workflow);
+      } else {
+        const { response, json } = await api(origin, `/api/projects/${projectId}`, { cookie: session.cookie });
+        assert(response.status === 200 && json.project.id === projectId, 'the project from the first launch did not survive the upgrade relaunch');
+        console.log('PASS upgrade relaunch preserved userData, settings and the project');
+      }
+      assert(
+        settingsHashes.every((hash) => hash === settingsHashes[0]),
+        'settings.json changed between launches',
+      );
+    } finally {
+      cdp?.close();
+      child.kill('SIGTERM');
+      const exited = await Promise.race([
+        new Promise((done) => child.once('exit', () => done(true))),
+        new Promise((done) => setTimeout(() => done(false), 45_000)),
+      ]);
+      if (!exited) {
+        child.kill('SIGKILL');
+        quitFailure = new Error(`The Electron app did not quit within 45s.\n${stderr.slice(-4_000)}`);
+      } else {
+        const userData = await findUserData(configHome);
+        await waitFor(async () => (await findProcesses(join(userData, 'data/postgres'))).length === 0, {
+          label: 'embedded PostgreSQL to stop after quitting',
+          timeoutMs: 30_000,
+        });
+        console.log('PASS graceful quit stopped embedded PostgreSQL without leaving orphans');
+      }
+    }
+    if (quitFailure) throw quitFailure;
+  }
+} finally {
+  await rm(configHome, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+}

@@ -1,5 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, session } from 'electron';
-import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { DesktopBackend } from './backend.ts';
 import { IPC_CHANNELS, type DesktopStatusPayload } from './ipc.ts';
@@ -38,7 +38,8 @@ async function openWindow(uiUrl: string): Promise<void> {
     backgroundColor: '#0b0d10',
     title: 'Orbit',
     webPreferences: {
-      preload: join(__dirname, 'preload.cjs'),
+      // The main bundle is ESM; the sandboxed preload must stay CommonJS.
+      preload: fileURLToPath(new URL('./preload.cjs', import.meta.url)),
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
@@ -102,11 +103,14 @@ if (!hasLock) {
     () =>
       bootstrap().catch((error: unknown) => {
         const message = error instanceof Error ? error.message : 'Orbit could not start.';
+        console.error(`Orbit could not start: ${message}`);
         dialog.showErrorBox('Orbit could not start', message);
         app.quit();
       }),
     (error: unknown) => {
-      dialog.showErrorBox('Orbit could not start', error instanceof Error ? error.message : String(error));
+      const message = error instanceof Error ? error.message : String(error);
+      console.error(`Orbit could not start: ${message}`);
+      dialog.showErrorBox('Orbit could not start', message);
       app.quit();
     },
   );

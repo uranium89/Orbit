@@ -171,7 +171,8 @@ Safety rules enforced by the tooling:
 ## Desktop app
 
 The desktop app keeps PostgreSQL, repositories and logs under Electron `userData`
-(`data/postgres`, `data/repositories`, `logs`) and settings in `settings.json`. To back it up:
+(`data/postgres`, `data/repositories`, `logs`) and settings in `settings.json` (`runtime.json`
+holds only the PIDs of the running children and is removed on quit). To back it up:
 
 1. Quit Orbit completely.
 2. Copy the whole `userData` directory to an encrypted location.
@@ -180,6 +181,10 @@ The desktop app keeps PostgreSQL, repositories and logs under Electron `userData
 
 Do not copy `settings.json` into shared storage: it contains the local admin password, session
 secret and database password.
+
+After a crash, the next start reclaims only processes whose command line matches this installation
+and lets PostgreSQL recover from its WAL; see [`desktop-release.md`](./desktop-release.md) for
+upgrade, checksum, port-conflict and recovery instructions.
 
 ## Failure behavior
 

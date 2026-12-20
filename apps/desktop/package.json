@@ -1,13 +1,14 @@
 {
   "name": "@orbit/desktop",
+  "productName": "Orbit",
   "version": "0.1.0",
   "private": true,
   "description": "Electron desktop shell that supervises a self-contained local Orbit backend",
   "type": "module",
-  "main": "dist/main.cjs",
+  "main": "dist/main.mjs",
   "scripts": {
     "build": "npm run build:main && npm run build:preload && npm run build:backend",
-    "build:main": "esbuild src/main.ts --bundle --platform=node --format=cjs --outfile=dist/main.cjs --external:electron --external:embedded-postgres",
+    "build:main": "esbuild src/main.ts --bundle --platform=node --format=esm --outfile=dist/main.mjs --external:electron --external:embedded-postgres",
     "build:preload": "esbuild src/preload.ts --bundle --platform=node --format=cjs --outfile=dist/preload.cjs --external:electron",
     "dev": "npm run build && electron .",
     "start": "electron .",
@@ -21,5 +22,7 @@
   },
   "dependencies": {
     "embedded-postgres": "^18.7.0-beta.19"
-  }
+  },
+  "homepage": "https://github.com/uranium89/Orbit",
+  "author": "Orbit"
 }
