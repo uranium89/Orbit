@@ -195,6 +195,11 @@ try {
   if (!web.ok) throw new Error(`Web origin returned HTTP ${web.status}`);
   step('health and web origin', { ready, web: web.status });
 
+  // The installed worker image must run the supported fa CLI and its preflight
+  // matrix; this makes no model call and needs no provider credential.
+  const faPreflight = compose(['exec', '-T', 'worker', 'node', 'scripts/fa-preflight.mjs'], { capture: true });
+  step('worker fa preflight', { result: faPreflight.trim().split('\n').at(-1) ?? '' });
+
   // 5. API acceptance against the installed release.
   const cookie = await login(adminEmail, adminPassword);
   const project = await api('/api/projects', { method: 'POST', cookie, body: { name: `rc-${Date.now()}` } });

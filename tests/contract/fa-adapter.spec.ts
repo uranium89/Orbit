@@ -120,6 +120,37 @@ setTimeout(finish, 300);
     expect(existsSync(marker)).toBe(false);
   });
 
+  it('preflights with actionable errors and never a credential value', async () => {
+    const { directory, executable } = await fixtureProgram('');
+    const secret = 'must-not-appear';
+    const env = { PATH: '', ORBIT_CONTRACT_SECRET: secret };
+    const messages: string[] = [];
+    const preflightError = (adapter: FaAdapter): string => {
+      try {
+        adapter.preflight();
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        messages.push(message);
+        return message;
+      }
+      throw new Error('preflight unexpectedly passed');
+    };
+    try {
+      expect(preflightError(new FaAdapter({ executable: 'orbit-missing-fa', model: 'fixture/model', allowAmbientAuth: true, env }))).toMatch(
+        /FA_EXECUTABLE_NOT_FOUND:.*ORBIT_FA_EXECUTABLE/,
+      );
+      expect(preflightError(new FaAdapter({ executable, allowAmbientAuth: true, env }))).toMatch(/FA_MODEL_MISSING:.*fa --list-models/);
+      expect(preflightError(new FaAdapter({ executable, model: 'fixture/model', env }))).toMatch(/FA_CREDENTIALS_UNCONFIGURED:.*ORBIT_FA_CREDENTIAL_ENV/);
+      expect(preflightError(new FaAdapter({ executable, model: 'fixture/model', credentialEnv: ['ORBIT_CONTRACT_SECRET'], env: { PATH: '' } }))).toMatch(
+        /FA_CREDENTIAL_MISSING: ORBIT_CONTRACT_SECRET/,
+      );
+      expect(() => new FaAdapter({ executable, model: 'fixture/model', allowAmbientAuth: true, env }).preflight()).not.toThrow();
+      expect(messages.join('\n')).not.toContain(secret);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
   it('survives malformed, oversized and post-terminal records without crashing', async () => {
     const { directory, executable } = await fixtureProgram(
       `console.log('x'.repeat(200));\nconsole.log(JSON.stringify({ type: 'agent_settled' }));\nconsole.log(JSON.stringify({ type: 'message', message: 'late' }));\nconsole.log('not-json');\nconsole.log(JSON.stringify({ type: 'file', paths: ['a.js'] }));`,

@@ -21,7 +21,7 @@ services:
     image: orbit-app:${ORBIT_RELEASE_VERSION:?Set ORBIT_RELEASE_VERSION to the release version}
     <<: *orbit-release-image
   worker:
-    image: orbit-app:${ORBIT_RELEASE_VERSION:?Set ORBIT_RELEASE_VERSION to the release version}
+    image: orbit-worker:${ORBIT_RELEASE_VERSION:?Set ORBIT_RELEASE_VERSION to the release version}
     <<: *orbit-release-image
   ops:
     image: orbit-ops:${ORBIT_RELEASE_VERSION:?Set ORBIT_RELEASE_VERSION to the release version}

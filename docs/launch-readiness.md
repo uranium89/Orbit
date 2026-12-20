@@ -21,7 +21,7 @@ separately.
 
 - Say "beta", never "GA" or "production-ready".
 - Say what was verified: human-approved merges, restore/rollback integrity, browser workflow,
-  live `fa` acceptance on a source stack.
+  live `fa` acceptance on the packaged deployment (one Free model).
 - Say what was not: physical host/desktop, signed artifacts, moderated usability, cross-version
   rollback, external users.
 - Never include credentials, `.env` values, provider tokens, session cookies or agent output in
@@ -53,10 +53,12 @@ SHA256SUMS`. A mismatch means the download is corrupt or modified: do not instal
 5. **Verify:** `docker compose ps -a` (postgres/api/worker/web healthy, `migrate` exited 0) and
    `npm run test:smoke`. Sign in at `http://127.0.0.1:8080` with `ORBIT_ADMIN_EMAIL` /
    `ORBIT_ADMIN_PASSWORD`.
-6. **Optional real agent:** provide the `fa` CLI in the worker environment, set
-   `ORBIT_AGENT_MODE=fa`, `ORBIT_FA_MODEL`, `ORBIT_FA_CREDENTIAL_ENV` and the named credential in
-   the worker environment (never in argv or the repository). Keep `ORBIT_FA_ALLOW_AMBIENT_AUTH=0`
-   unless the provider needs no credentials.
+6. **Optional real agent:** the release worker image already bundles the pinned `fa` CLI
+   (0.4.0). Set `ORBIT_AGENT_MODE=fa`, `ORBIT_FA_MODEL`, `ORBIT_FA_CREDENTIAL_ENV` and the named
+   credential in the worker environment (never in argv or the repository). Keep
+   `ORBIT_FA_ALLOW_AMBIENT_AUTH=0` unless the provider needs no credentials. Check it with
+   `docker compose exec -T worker fa --version` and
+   `docker compose exec -T worker node scripts/fa-preflight.mjs`.
 7. **Before the first real project:** take a backup (`docker compose --profile ops run --rm ops npm
 run db:backup`) and verify it (`db:verify-backup`).
 8. **Support directory workaround (finding F1):** on a fresh install `/data/support` is root-owned
@@ -67,8 +69,11 @@ run db:backup`) and verify it (`db:verify-backup`).
 ## Known limitations of this beta
 
 - No SLA and no 24/7 on-call; support is best-effort through the issue tracker.
-- Real-agent mode is optional and operator-supplied; the release worker image does not bundle `fa`
-  (F2).
+- Real-agent mode is optional. The release worker image bundles the pinned `fa` CLI (0.4.0,
+  MIT) and a packaged live acceptance passed with `opencode-go/subq-savant-1.4-free` (run
+  `625f3cdf-…`, 45.3 s, human-approved merge); the fake agent remains the release gate. `RR-7`
+  remains qualified for other providers, paid-model quota/cost behavior and concurrent agent
+  load.
 - No artifact signing or attestation; integrity rests on SHA-256 checksums, pinned image ids and
   source provenance.
 - The desktop app was validated under `xvfb` and by package inspection, not on a physical desktop;

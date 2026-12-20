@@ -232,10 +232,33 @@ The release path uses the deterministic fake agent. Real `fa` runs are a separat
 activity: they are never part of CI or the release gate, and this runbook claims no live-model
 success. `fa` is the `pi` coding CLI (verified against 0.4.0).
 
-The release worker image does **not** include the `fa` executable (`command -v fa` returns nothing).
-To use real-agent mode with the packaged deployment, the operator must provide `fa` in the worker
-environment (for example a bind-mounted binary or a derived image) in addition to the credentials
-below. This is the F2 finding of the issue #29 rehearsal.
+### Bundled fa CLI (issue #43)
+
+The release worker image **includes** the `fa` CLI, so real-agent mode needs no host binary, bind
+mount or derived image:
+
+- Package: the public npm package [`@uranium89/fa`](https://www.npmjs.com/package/@uranium89/fa),
+  pinned exactly to **0.4.0** in `Dockerfile` (`ARG FA_VERSION`). The license is MIT.
+- The `worker` build stage installs it globally, so `/usr/local/bin/fa` is on the default `PATH`
+  of the unprivileged `node` user. The build fails if `fa --version` does not match the pin.
+- Cost: the worker image is about 135 MB larger than the API image (424 MB vs 290 MB); the CLI
+  and its production dependencies occupy about 184 MB installed. The API and migration images do
+  not include it, and the release manifest pins each image id separately.
+- No host `HOME`, auth file or Docker socket is mounted. Credentials still arrive only as named
+  environment variables (below). `ORBIT_FA_EXECUTABLE` remains available for a custom CLI path.
+
+Check the packaged CLI and the adapter preflight (no model call, no credentials):
+
+```sh
+docker compose exec -T worker fa --version
+docker compose exec -T worker node scripts/fa-preflight.mjs
+```
+
+The preflight prints the version and path, proves that a fully configured adapter passes, and
+asserts the actionable failures `FA_EXECUTABLE_NOT_FOUND`, `FA_MODEL_MISSING`,
+`FA_CREDENTIALS_UNCONFIGURED` and `FA_CREDENTIAL_MISSING` (variable names only, never values).
+`scripts/smoke.mjs` runs it automatically against the Compose worker, and the release drill runs
+it inside the installed release image.
 
 ### Supported credential path
 
@@ -299,10 +322,24 @@ therefore converges on an observable terminal run.
 ### Live acceptance smoke
 
 A live acceptance smoke is recorded only when provider credentials are available and the operator
-has explicitly approved a paid model call. Run the normal acceptance flow with
-`ORBIT_AGENT_MODE=fa` and retain `reports/acceptance.json` plus the run's gates, review and exact diff.
-Until that run is recorded, live `fa` success remains a release blocker (`RR-7` in
-`THREAT_MODEL.md`), not a claim of this runbook.
+has explicitly approved a live model call. Run the normal acceptance flow with
+`ORBIT_AGENT_MODE=fa` and retain the driver's redacted report plus the run's gates, review and exact
+diff.
+
+Recorded on the packaged release Compose deployment (issue #43), using the bundled worker `fa`
+0.4.0 and `opencode-go/subq-savant-1.4-free`:
+
+- Run `625f3cdf-044f-46ef-88b9-4b40685af2cd` **passed** in 45.3 s (redacted report
+  `reports/live-fa-acceptance-packaged.json`, gitignored): gates `security`+`tests` passed,
+  independent review approved, pre-approval merge denied with 409, human approval recorded, merged
+  `581409045e1d…`, 6 audited transitions.
+- The credential was supplied by variable name only (`ORBIT_FA_CREDENTIAL_ENV=OPENCODE_API_KEY`);
+  it was never argv, never printed and never mounted into the worker. The host auth file and
+  `PI_CODING_AGENT_DIR` were not forwarded.
+
+This is separate from the earlier source-stack runs recorded in `docs/go-live-rehearsal.md`.
+`RR-7` is therefore addressed for this packaged Free-model acceptance, but remains a qualified
+risk for other providers, paid-model quota/cost behavior and concurrent agent load.
 
 ## Evidence checklist
 
