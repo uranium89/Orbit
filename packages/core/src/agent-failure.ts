@@ -1,6 +1,6 @@
 import type { AgentRecord } from '@orbit/contracts';
 
-export type AgentFailureCategory = 'auth' | 'quota' | 'provider' | 'timeout' | 'configuration' | 'unknown';
+export type AgentFailureCategory = 'auth' | 'quota' | 'provider' | 'timeout' | 'configuration' | 'story' | 'unknown';
 
 export interface AgentFailure {
   category: AgentFailureCategory;
@@ -13,6 +13,7 @@ const authPattern =
   /no api key|api key[^\n]*(?:missing|invalid)|invalid api key|\b401\b|\b403\b|unauthorized|forbidden|authentication failed|not authenticated|credentials may have expired|permission denied|auth(?:entication)? error|signed out/i;
 const quotaPattern = /\b402\b|\b429\b|quota|rate limit|too many requests|insufficient (?:quota|credit|balance)|billing|overloaded|\b529\b/i;
 const timeoutPattern = /timed out|timeout|ETIMEDOUT|SIGKILL|killed after/i;
+const storyPattern = /\bSTORY_NO_CHANGES\b|Agent produced no file changes/i;
 const providerPattern = /\b5\d\d\b|ECONN|ENOTFOUND|EAI_AGAIN|network|fetch failed|socket hang up|provider request failed|model[^\n]*not found/i;
 
 /**
@@ -27,6 +28,9 @@ export function classifyAgentFailure(message: string): AgentFailure {
   if (authPattern.test(text)) return { category: 'auth', retryable: false, message: text };
   if (quotaPattern.test(text)) return { category: 'quota', retryable: true, message: text };
   if (timeoutPattern.test(text)) return { category: 'timeout', retryable: true, message: text };
+  // A no-op run means the story did not ask for a concrete change; replaying it
+  // would burn the same vague run again, so it ends with an actionable error.
+  if (storyPattern.test(text)) return { category: 'story', retryable: false, message: text };
   if (providerPattern.test(text)) return { category: 'provider', retryable: true, message: text };
   return { category: 'unknown', retryable: true, message: text };
 }
