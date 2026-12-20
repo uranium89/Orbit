@@ -1,7 +1,7 @@
 {
   "name": "@orbit/desktop",
   "productName": "Orbit",
-  "version": "0.1.0-rc.4",
+  "version": "0.1.0-rc.5",
   "private": true,
   "description": "Electron desktop shell that supervises a self-contained local Orbit backend",
   "type": "module",

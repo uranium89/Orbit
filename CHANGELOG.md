@@ -2,6 +2,16 @@
 
 All notable changes to Orbit are documented here. Entries are generated from conventional commits by `npm run release:prepare`; the release notes are generated from the manifest by `npm run release:manifest`.
 
+## 0.1.0-rc.5 - 2026-12-20
+
+### Features
+
+- **web:** align admin dashboard UX with shadcn-admin reference (#50) (a95b929)
+
+### Bug fixes
+
+- **desktop,web:** stabilize a11y checks and desktop port selection (#50) (ce6577b)
+
 ## 0.1.0-rc.4 - 2026-12-20
 
 ### Features
