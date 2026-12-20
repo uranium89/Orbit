@@ -84,12 +84,12 @@ performance and release-evidence runs used an artifact deployment
 | Production HTTPS ingress                 | `npm run verify:production-smoke`                            | **PASS**: readiness over TLS, HSTS/nosniff/CSP, Secure/HttpOnly/SameSite=Strict cookie, plain HTTP unpublished, Ant Design styled in Chromium without CSP violations         |
 | Desktop packaged contents                | `node scripts/desktop-artifact.mjs`                          | **PASS**: 1135 app files, 11 resource files, deb 1345 entries, no secrets/sources/user data                                                                                  |
 | Desktop packaged window workflow         | extracted AppImage + `desktop-window-smoke.mjs` under `xvfb` | **PASS**: login → project/story → dispatch → gates/review → approval → merge, renderer isolation, upgrade/restart, graceful quit                                             |
-| Artifact bundle integrity                | `npm run release:verify`                                     | **PASS** against the final manifest; see `reports/release-verify.json`                                                                                                       |
-| Fresh-host drill from artifacts          | `npm run release:drill -- --restore`                         | **PASS** against the final manifest; see `reports/release-drill.json`                                                                                                        |
+| Artifact bundle integrity                | `npm run release:verify`                                     | **PASS**: 7 artifacts match `SHA256SUMS` and `MANIFEST.json`, and the manifest provenance equals HEAD; see `reports/release-verify.json`                                     |
+| Fresh-host drill from artifacts          | `npm run release:drill -- --restore`                         | **PASS** (9 steps, 85 s): checksums, provenance, pinned images, `up --no-build`, health/web, acceptance, backup+verify, restore; see `reports/release-drill.json`            |
 
-The final manifest and drill are generated after the last tracked commit, so the source archive
-matches the documented revision; `reports/release-verify.json` and `reports/release-drill.json`
-hold their exact results.
+The manifest is generated after the last tracked commit, so the source archive matches the
+documented revision; `reports/release-verify.json` and `reports/release-drill.json` hold the
+exact results of the final runs.
 
 ### Fresh-host drill detail
 
@@ -99,6 +99,12 @@ compares every image id with the manifest, starts Compose with the release overl
 `--no-build`, runs an API acceptance, backs up and verifies the database, restores it and proves
 the acceptance project survived, then tears everything down. Its report is
 `reports/release-drill.json`.
+
+Recorded drill run: acceptance run `316826b2-8600-45f4-87bf-96444df571e0` reached
+`QUEUED → TESTING → AWAITING_APPROVAL`, the pre-approval merge was denied with HTTP 409, the
+approved commit `fcb6de8b…` merged as `a7ee28a7…`; `db:backup` + `db:verify-backup` +
+`ops:status` were verified with 0 alerts; `db:restore --replace` kept the acceptance project
+present.
 
 **This is a same-host clean-directory drill with isolated containers and volumes, not a fresh
 physical host.** The desktop window check ran under `xvfb` in a VM, not on a physical desktop.
