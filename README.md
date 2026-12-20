@@ -255,7 +255,8 @@ the app stops the whole process tree. See
 [`apps/desktop/README.md`](./apps/desktop/README.md) for the process boundary,
 data layout, port strategy, development and packaging commands, and the
 external `fa` CLI requirement for real agent runs (the deterministic fake agent
-works without it).
+works without it). [`docs/desktop-release.md`](./docs/desktop-release.md) is
+the installation, upgrade, checksum and clean-VM runbook.
 
 ## Local security boundaries
 

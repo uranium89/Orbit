@@ -44,7 +44,10 @@
     "format:check": "prettier --check .",
     "test:desktop": "node scripts/desktop-smoke.mjs",
     "test:desktop:bundled": "npm run build -w @orbit/desktop && node scripts/desktop-smoke.mjs --bundled",
+    "test:desktop:window": "xvfb-run -a node scripts/desktop-window-smoke.mjs",
+    "verify:desktop:artifact": "node scripts/desktop-artifact.mjs",
     "package:desktop": "npm run package -w @orbit/desktop",
+    "package:desktop:dir": "npm run package:dir -w @orbit/desktop",
     "test:desktop:unit": "vitest run tests/desktop",
     "verify:production-profile": "node scripts/production-profile-check.mjs",
     "verify:production-smoke": "node scripts/production-smoke.mjs"

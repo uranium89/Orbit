@@ -17,6 +17,7 @@ import { createProcessSpawner } from './child-process.ts';
 import type { DesktopStatusPayload } from './ipc.ts';
 import { findFreePort, requireFreePort } from './ports.ts';
 import { createEmbeddedPostgres, type PostgresController } from './postgres.ts';
+import { clearRuntimeState, reclaimOrphanedProcesses, writeRuntimeState } from './recovery.ts';
 import { ProcessSupervisor, type ServiceDefinition, type ServiceSnapshot, type SpawnService, type SupervisorEvent } from './supervisor.ts';
 import { startUiServer, type UiServer } from './ui-server.ts';
 
@@ -76,6 +77,26 @@ export class DesktopBackend {
       const { settings } = await loadOrCreateSettings({ userData: this.options.userData, env: this.env });
       this.settings = settings;
 
+      this.update({ phase: 'starting', message: 'Checking for a previous Orbit instance…', services: [] });
+      const reclaim = await reclaimOrphanedProcesses({
+        paths: this.paths,
+        markers: [this.layout.apiEntry, this.layout.workerEntry, this.paths.postgresData],
+        postgresMarker: this.paths.postgresData,
+        onLog: (message) => this.options.onLog?.({ stream: 'stdout', message }),
+      });
+      if (reclaim.ownerRunning) {
+        throw new Error(
+          'Orbit is already running in another window. Close it first; if no Orbit window is open, delete runtime.json in the Orbit data directory and start again.',
+        );
+      }
+      if (reclaim.unavailable) {
+        this.options.onLog?.({
+          stream: 'stdout',
+          message:
+            'Could not inspect previous processes on this platform; if startup fails with a busy port or database lock, close the leftover Orbit processes.',
+        });
+      }
+
       this.update({ phase: 'starting', message: 'Selecting local ports…', services: [] });
       const apiPort = await this.choosePort('ORBIT_DESKTOP_API_PORT', 3000, 'Orbit API');
       const workerPort = await this.choosePort('ORBIT_DESKTOP_WORKER_PORT', 3001, 'Orbit worker health');
@@ -103,6 +124,9 @@ export class DesktopBackend {
         HOME: this.paths.data,
         TMPDIR: this.env.TMPDIR ?? '/tmp',
         ELECTRON_RUN_AS_NODE: '1',
+        // The AppImage runtime (and Linux packaging in general) puts its shared
+        // libraries here; the Electron-as-Node children need the same search path.
+        ...(this.env.LD_LIBRARY_PATH ? { LD_LIBRARY_PATH: this.env.LD_LIBRARY_PATH } : {}),
         ...backendEnvironment,
         ...forwardAgentEnvironment(this.env),
       };
@@ -142,6 +166,7 @@ export class DesktopBackend {
       ];
       this.update({ phase: 'starting', message: 'Starting the Orbit API and worker…', services: this.supervisor.snapshot() });
       await this.supervisor.start(definitions);
+      await this.persistRuntimeState();
 
       return this.update({
         phase: 'ready',
@@ -166,6 +191,7 @@ export class DesktopBackend {
     this.ui = undefined;
     await this.postgres?.stop().catch(() => undefined);
     this.postgres = undefined;
+    if (this.paths) await clearRuntimeState(this.paths).catch(() => undefined);
     this.update({ phase: 'stopped', message: 'Orbit stopped.', services: [] });
   }
 
@@ -185,8 +211,15 @@ export class DesktopBackend {
 
   private async choosePort(environmentName: string, preferred: number, label: string): Promise<number> {
     const configured = this.env[environmentName];
-    if (configured !== undefined && configured !== '') return requireFreePort(Number(configured), { label });
+    if (configured !== undefined && configured !== '') return requireFreePort(Number(configured), { label, envName: environmentName });
     return findFreePort({ start: preferred, label });
+  }
+
+  /** Records the child PIDs so the next start can reclaim them after a crash. */
+  private async persistRuntimeState(): Promise<void> {
+    if (this.stopped || !this.paths) return;
+    const services = (this.supervisor?.snapshot() ?? []).map(({ name, pid }) => ({ name, pid }));
+    await writeRuntimeState(this.paths, services).catch(() => undefined);
   }
 
   private async checkHealth(fetchImpl: typeof fetch, url: string): Promise<boolean> {
@@ -199,6 +232,7 @@ export class DesktopBackend {
   }
 
   private handleSupervisorEvent(event: SupervisorEvent): void {
+    void this.persistRuntimeState();
     if (event.type === 'service.failed') {
       this.update({ phase: 'failed', message: `${event.service} failed: ${event.reason}`, services: this.supervisor?.snapshot() ?? [] });
       return;

@@ -43,4 +43,7 @@ for (const [entry, name] of [
 }
 
 await cp(`${repositoryRoot}/packages/database/migrations`, `${desktopRoot}/dist/migrations`, { recursive: true });
+// The worker executes the deterministic fake agent as a child script, so it
+// must exist next to the bundled worker entry (the real fa CLI is not bundled).
+await cp(`${repositoryRoot}/apps/worker/src/fake-agent.mjs`, `${desktopRoot}/dist/backend/fake-agent.mjs`);
 console.log('Built desktop backend bundles in apps/desktop/dist/backend.');

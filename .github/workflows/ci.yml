@@ -199,11 +199,13 @@ jobs:
   # Non-blocking on purpose: Electron packaging downloads a ~100 MB binary and
   # produces a desktop artifact, so it is not part of the aggregate
   # `ci-required` status. The unit tests and the headless backend smoke run here
-  # too; the pure modules are also covered by the required unit job.
+  # too; the pure modules are also covered by the required unit job. This job is
+  # the only place with a display and the packaged AppImage, so the real window
+  # and packaged-artifact checks run here.
   desktop:
     name: desktop / Electron package (non-blocking)
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -211,21 +213,46 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
       - run: npm ci
+      - name: Install the Electron runtime libraries and xvfb
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb libnss3 libgbm1 libxss1 libxtst6 libnotify4 libdrm2 libxkbcommon0
+          sudo apt-get install -y libgtk-3-0t64 libasound2t64 libatspi2.0-0t64 libcups2t64 || sudo apt-get install -y libgtk-3-0 libasound2 libatspi2.0-0 libcups2
       - run: npm run typecheck
-      - name: Desktop unit tests (ports / supervisor / bootstrap / UI server)
+      - name: Desktop unit tests (ports / supervisor / bootstrap / UI server / recovery / artifact)
         run: npm run test:desktop:unit
       - name: Build web assets and desktop bundles
         run: npm run build -w @orbit/web && npm run build -w @orbit/desktop
-      - name: Headless desktop backend smoke (embedded PostgreSQL, no Docker)
-        run: node scripts/desktop-smoke.mjs --bundled
-      - name: Package unpacked Linux app
-        run: npm run package:dir -w @orbit/desktop
-      - name: Upload packaged app
+      - name: 'Headless desktop smoke: full fake-agent workflow, upgrade restart, forced-crash recovery'
+        run: node scripts/desktop-smoke.mjs --bundled --recovery
+      - name: Install the Electron binary
+        # The runner's npm script policy does not run Electron's install script,
+        # so download the binary explicitly before the window checks.
+        run: node node_modules/electron/install.js
+      - name: Real Electron window smoke under xvfb (first run + upgrade, renderer isolation)
+        run: |
+          xvfb-run -a node_modules/electron/dist/electron --no-sandbox --version
+          xvfb-run -a env ORBIT_DESKTOP_WINDOW_WORKFLOW=1 node scripts/desktop-window-smoke.mjs
+      - name: Package AppImage and deb
+        run: npm run package -w @orbit/desktop
+      - name: Inspect packaged contents and write SHA256SUMS
+        run: node scripts/desktop-artifact.mjs
+      - name: Packaged AppImage window smoke under xvfb (full workflow)
+        run: |
+          cd "$GITHUB_WORKSPACE/apps/desktop/release"
+          ./Orbit-*.AppImage --appimage-extract
+          cd "$GITHUB_WORKSPACE"
+          xvfb-run -a env ORBIT_DESKTOP_WINDOW_TARGET="$GITHUB_WORKSPACE/apps/desktop/release/squashfs-root/AppRun" ORBIT_DESKTOP_WINDOW_WORKFLOW=1 node scripts/desktop-window-smoke.mjs
+      - name: Upload release artifacts (AppImage, deb, checksums, inspection report)
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: desktop-linux-unpacked
-          path: apps/desktop/release/
+          name: desktop-linux-release
+          path: |
+            apps/desktop/release/*.AppImage
+            apps/desktop/release/*.deb
+            apps/desktop/release/SHA256SUMS
+            reports/desktop-artifact.json
           if-no-files-found: ignore
           retention-days: 14
 

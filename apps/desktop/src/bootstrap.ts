@@ -55,6 +55,13 @@ export class DesktopSettingsError extends Error {
 }
 
 export function validateSettings(value: unknown, source = 'settings'): DesktopSettings {
+  const version = typeof value === 'object' && value !== null ? (value as { schemaVersion?: unknown }).schemaVersion : undefined;
+  if (typeof version === 'number' && Number.isInteger(version) && version > SETTINGS_SCHEMA_VERSION) {
+    throw new DesktopSettingsError(
+      `Orbit desktop settings from ${source} use schema version ${version}, but this Orbit build supports version ${SETTINGS_SCHEMA_VERSION}. ` +
+        `The file was written by a newer version of Orbit: upgrade Orbit instead of deleting ${source}.`,
+    );
+  }
   const result = settingsSchema.safeParse(value);
   if (result.success) return result.data;
   const details = result.error.issues.map((issue) => `${issue.path.join('.') || 'settings'}: ${issue.message}`).join('; ');

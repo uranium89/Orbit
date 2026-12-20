@@ -38,6 +38,7 @@ Everything mutable lives under Electron `userData` and survives app upgrades:
 ```
 <userData>/
   settings.json          # 0600: admin email/password, session secret, DB password
+  runtime.json           # 0600: PIDs of the running children; removed on quit
   data/postgres/         # PostgreSQL cluster
   data/repositories/     # managed bare git repositories (ORBIT_REPOSITORY_ROOT)
   logs/                  # child process logs
@@ -78,6 +79,14 @@ Crashing children restart with capped exponential backoff and surface a
 `failed` status after the retry limit. Child processes run in their own process
 group so quitting kills the whole tree, including any `fa` subprocess.
 
+After a crash or `kill -9`, the next start reclaims the leftover children
+(`src/recovery.ts`): it reads `runtime.json` and `postmaster.pid` and signals a
+PID only when its `/proc` command line contains an expected absolute path of
+this installation. It never trusts a bare PID, skips itself and unrelated
+processes, and refuses to reclaim a still-running instance. PostgreSQL then
+recovers the cluster from its WAL, so a forced restart does not lose data and
+leaves no orphans.
+
 ## Development
 
 ```sh
@@ -103,12 +112,23 @@ the app is packaged.
 npm run build -w @orbit/web
 npm run package:desktop             # electron-builder: AppImage + deb
 npm run package:desktop:dir         # unpacked directory, fastest inspection
+npm run verify:desktop:artifact    # inspect release/ and write SHA256SUMS
 ```
 
-`electron-builder.yml` ships the Electron bundles in the asar and the backend
-bundles, migrations and web assets as extra resources. `scripts/build-backend.mjs`
-bundles the API/worker/migration entrypoints with esbuild, so the packaged app
-does not need backend `node_modules`.
+`electron-builder.yml` ships the Electron bundles and backend resources
+unpacked (`asar: false`): `embedded-postgres` resolves its native binaries
+through `import.meta.url` and executes them as child processes, which cannot
+work from inside an asar archive. `scripts/build-backend.mjs` bundles the
+API/worker/migration entrypoints and the deterministic fake agent with esbuild,
+and copies the SQL migrations, so the packaged app does not need backend
+`node_modules`.
+
+`scripts/desktop-artifact.mjs` inspects the real package (app files, extra
+resources, the extracted AppImage and the deb file list), fails on missing
+bundles or on settings/secrets/user data/sources, and writes `SHA256SUMS` plus
+`reports/desktop-artifact.json`. See
+[`docs/desktop-release.md`](../../docs/desktop-release.md) for installation,
+upgrade, checksum and manual clean-VM instructions.
 
 ## Agent execution and the `fa` CLI
 
@@ -125,15 +145,18 @@ See the real-agent section of
 
 ## Verification
 
-| Check                                             | Command                             | Notes                                                                                          |
-| ------------------------------------------------- | ----------------------------------- | ---------------------------------------------------------------------------------------------- |
-| Unit tests (ports/supervisor/bootstrap/UI server) | `npm run test:desktop:unit`         | No display or database needed.                                                                 |
-| Headless backend smoke                            | `npm run test:desktop`              | Embedded PostgreSQL + API + worker + UI origin, then login/project/story, then clean shutdown. |
-| Bundled backend smoke                             | `npm run test:desktop:bundled`      | Same path against the esbuild backend bundles used by the package.                             |
-| Static checks                                     | `npm run typecheck && npm run lint` | Desktop sources are included.                                                                  |
+| Check                                                               | Command                                     | Notes                                                                                                      |
+| ------------------------------------------------------------------- | ------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Unit tests (ports/supervisor/bootstrap/UI server/recovery/artifact) | `npm run test:desktop:unit`                 | No display or database needed.                                                                             |
+| Headless backend smoke                                              | `npm run test:desktop`                      | Embedded PostgreSQL + API + worker + UI origin: full fake-agent workflow, upgrade restart, clean shutdown. |
+| Bundled backend smoke                                               | `npm run test:desktop:bundled`              | Same path against the esbuild backend bundles used by the package.                                         |
+| Forced-crash recovery                                               | `node scripts/desktop-smoke.mjs --recovery` | SIGKILLs a holder instance, then proves the next start reclaims orphans and keeps the data.                |
+| Real Electron window (xvfb)                                         | `npm run test:desktop:window`               | Live renderer isolation, first run + upgrade persistence, graceful quit without orphans.                   |
+| Packaged artifact inspection                                        | `npm run verify:desktop:artifact`           | Contents, forbidden files, AppImage extraction, deb listing, SHA256SUMS.                                   |
+| Static checks                                                       | `npm run typecheck && npm run lint`         | Desktop sources are included.                                                                              |
 
-What is not automated here: launching the Electron window under xvfb on this
-machine. The Electron npm package's binary download is an install script, and
-this environment's npm policy blocks install scripts; the CI desktop job runs
-the packaging step where the binary is available. `xvfb-run -a electron .` is the
-manual command once Electron's binary is installed.
+The automated window checks run under `xvfb` (CI or a headless host), not on a
+physical desktop; the manual clean-VM checklist in `docs/desktop-release.md` is
+still required for a final sign-off. On a host without the Electron runtime
+libraries, `xvfb-run` needs `libgtk-3`, `libnss3`, `libasound2`, `libgbm1` and
+`libxss1` installed (or an extracted copy on `LD_LIBRARY_PATH`).
