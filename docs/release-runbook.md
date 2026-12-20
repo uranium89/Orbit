@@ -322,10 +322,24 @@ therefore converges on an observable terminal run.
 ### Live acceptance smoke
 
 A live acceptance smoke is recorded only when provider credentials are available and the operator
-has explicitly approved a paid model call. Run the normal acceptance flow with
-`ORBIT_AGENT_MODE=fa` and retain `reports/acceptance.json` plus the run's gates, review and exact diff.
-Until that run is recorded, live `fa` success remains a release blocker (`RR-7` in
-`THREAT_MODEL.md`), not a claim of this runbook.
+has explicitly approved a live model call. Run the normal acceptance flow with
+`ORBIT_AGENT_MODE=fa` and retain the driver's redacted report plus the run's gates, review and exact
+diff.
+
+Recorded on the packaged release Compose deployment (issue #43), using the bundled worker `fa`
+0.4.0 and `opencode-go/subq-savant-1.4-free`:
+
+- Run `625f3cdf-044f-46ef-88b9-4b40685af2cd` **passed** in 45.3 s (redacted report
+  `reports/live-fa-acceptance-packaged.json`, gitignored): gates `security`+`tests` passed,
+  independent review approved, pre-approval merge denied with 409, human approval recorded, merged
+  `581409045e1d…`, 6 audited transitions.
+- The credential was supplied by variable name only (`ORBIT_FA_CREDENTIAL_ENV=OPENCODE_API_KEY`);
+  it was never argv, never printed and never mounted into the worker. The host auth file and
+  `PI_CODING_AGENT_DIR` were not forwarded.
+
+This is separate from the earlier source-stack runs recorded in `docs/go-live-rehearsal.md`.
+`RR-7` is therefore addressed for this packaged Free-model acceptance, but remains a qualified
+risk for other providers, paid-model quota/cost behavior and concurrent agent load.
 
 ## Evidence checklist
 

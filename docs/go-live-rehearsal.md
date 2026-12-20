@@ -63,6 +63,12 @@ containerized PostgreSQL), not inside the packaged Compose deployment. Real-agen
 packaged deployment currently requires the operator to provide `fa` in the worker environment
 (`F2`). Workspace isolation was not weakened for the rehearsal.
 
+**Post-rehearsal update (#43):** the release worker image now bundles `fa` 0.4.0, and a packaged
+Compose live acceptance passed separately with `opencode-go/subq-savant-1.4-free` (run
+`625f3cdf-…`, 45.3 s, merged `5814090…`, human-approved). It is recorded in `TEST_PLAN.md` and
+`docs/release-runbook.md`; the source-stack runs above remain the #29 rehearsal evidence and
+`F2` is resolved for this packaged path.
+
 ## Findings
 
 | Id  | Severity | Finding                                                                                                                                                               | Action                                  |
@@ -77,8 +83,9 @@ No critical or high product or security blocker was found.
 
 ## Residual risks
 
-- **RR-7 (partially addressed):** live `fa` acceptance is now recorded twice, but on the source
-  stack with a Free model; the packaged worker image and other providers remain unproven.
+- **RR-7 (partially addressed):** live `fa` acceptance is recorded on the source stack and, after
+  #43, on the packaged Compose deployment with one Free model; other providers, paid quota/cost
+  behavior and concurrent agent load remain unproven.
 - **RR-8:** no moderated usability session and no real external users; external-user onboarding was
   rehearsed locally by the operator only.
 - **No artifact signing or attestation:** the bundle relies on SHA-256 checksums, image ids and

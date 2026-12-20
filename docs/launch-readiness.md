@@ -21,7 +21,7 @@ separately.
 
 - Say "beta", never "GA" or "production-ready".
 - Say what was verified: human-approved merges, restore/rollback integrity, browser workflow,
-  live `fa` acceptance on a source stack.
+  live `fa` acceptance on the packaged deployment (one Free model).
 - Say what was not: physical host/desktop, signed artifacts, moderated usability, cross-version
   rollback, external users.
 - Never include credentials, `.env` values, provider tokens, session cookies or agent output in
@@ -70,8 +70,10 @@ run db:backup`) and verify it (`db:verify-backup`).
 
 - No SLA and no 24/7 on-call; support is best-effort through the issue tracker.
 - Real-agent mode is optional. The release worker image bundles the pinned `fa` CLI (0.4.0,
-  MIT), but a live acceptance against the packaged deployment is still blocked on provider
-  credentials (`RR-7`); the fake agent remains the release gate.
+  MIT) and a packaged live acceptance passed with `opencode-go/subq-savant-1.4-free` (run
+  `625f3cdf-…`, 45.3 s, human-approved merge); the fake agent remains the release gate. `RR-7`
+  remains qualified for other providers, paid-model quota/cost behavior and concurrent agent
+  load.
 - No artifact signing or attestation; integrity rests on SHA-256 checksums, pinned image ids and
   source provenance.
 - The desktop app was validated under `xvfb` and by package inspection, not on a physical desktop;
