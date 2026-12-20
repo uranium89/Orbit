@@ -45,7 +45,7 @@ function git(...args) {
 
 function gitOrNull(...args) {
   try {
-    return git(...args);
+    return execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
   } catch {
     return null;
   }
@@ -199,7 +199,7 @@ async function prepare(args) {
   const preamble = firstEntry === -1 ? changelog.trimEnd() : changelog.slice(0, firstEntry).trimEnd();
   const rest = firstEntry === -1 ? '' : changelog.slice(firstEntry + 1);
   const nextChangelog = `${preamble}\n\n${entry}${rest.length > 0 ? `\n${rest.replace(/^\n+/, '')}` : ''}`;
-  writeFileSync(changelogPath, nextChangelog);
+  writeFileSync(changelogPath, nextChangelog.endsWith('\n') ? nextChangelog : `${nextChangelog}\n`);
 
   const notesPath = join(root, 'docs', 'releases', `v${version}.md`);
   await mkdir(resolve(notesPath, '..'), { recursive: true });

@@ -2,7 +2,7 @@
 /**
  * Fresh-host drill from release artifacts only.
  *
- *   node scripts/release-drill.mjs [--staging release] [--restore] [--upgrade] [--keep]
+ *   node scripts/release-drill.mjs [--staging release] [--restore] [--upgrade] [--keep] [--directory <dir>]
  *
  * It creates a clean host directory containing only the release bundle
  * (checksummed artifacts, MANIFEST.json, SHA256SUMS), verifies the checksums and
@@ -30,6 +30,7 @@ const { values } = parseArgs({
     restore: { type: 'boolean', default: false },
     upgrade: { type: 'boolean', default: false },
     keep: { type: 'boolean', default: false },
+    directory: { type: 'string' },
     timeout: { type: 'string', default: '240' },
   },
 });
@@ -38,7 +39,8 @@ const staging = resolve(root, values.staging);
 const manifest = JSON.parse(readFileSync(join(staging, 'MANIFEST.json'), 'utf8'));
 const version = manifest.version;
 const timeoutMs = Number(values.timeout) * 1000;
-const directory = await mkdtemp(join(tmpdir(), 'orbit-fresh-host-'));
+const directory = values.directory === undefined ? await mkdtemp(join(tmpdir(), 'orbit-fresh-host-')) : resolve(values.directory);
+await mkdir(directory, { recursive: true });
 const project = `orbit-drill-${Date.now().toString(36)}`;
 const report = {
   passed: false,
@@ -84,9 +86,12 @@ function compose(args, options = {}) {
   return options.capture ? output : '';
 }
 
+/** Parses the last JSON value in command output (the ops CLI may pretty-print it). */
 function lastJson(text) {
-  const line = text.trim().split('\n').filter(Boolean).at(-1);
-  return JSON.parse(line);
+  const start = text.lastIndexOf('\n{');
+  const from = start === -1 ? text.indexOf('{') : start + 1;
+  if (from === -1) throw new Error('Command output contains no JSON.');
+  return JSON.parse(text.slice(from).trim());
 }
 
 async function freePort() {
@@ -157,6 +162,7 @@ try {
       `ORBIT_ADMIN_PASSWORD=${adminPassword}`,
       `ORBIT_SESSION_SECRET=${randomBytes(32).toString('hex')}`,
       'ORBIT_AGENT_MODE=fake',
+      `ORBIT_RELEASE_VERSION=${version}`,
       `ORBIT_HTTP_PORT=${report.environment.httpPort}`,
       '',
     ].join('\n'),

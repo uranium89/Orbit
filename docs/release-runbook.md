@@ -301,11 +301,14 @@ Until that run is recorded, live `fa` success remains a release blocker (`RR-7` 
 
 ## Evidence checklist
 
-- [ ] `docker compose ps -a`: postgres/api/worker/web healthy, migrate exited 0
+- [ ] `sha256sum -c SHA256SUMS` in the downloaded release bundle
+- [ ] `docker compose -f compose.yaml -f compose.release.yaml ps -a`: postgres/api/worker/web healthy, migrate exited 0
 - [ ] `npm run test:smoke` (HTTP readiness body captured)
 - [ ] `npm run test:acceptance` → `reports/acceptance.json`
 - [ ] `npm run test:performance` → `reports/performance.json`
 - [ ] `npm run test:ui` and `npm run test:a11y` → `reports/browser-execution.json`
 - [ ] `npm run verify:release` → `reports/release-evidence.json`
 - [ ] `npm run test:security`, `npm run test:contract`, `npm run test:mutation`, `npm run test:coverage`
+- [ ] `npm run release:verify` on the bundle (manifest, checksums and provenance)
+- [ ] `npm run release:drill` from the bundle (install, acceptance, backup/verify, restore)
 - [ ] No secret in `git status` or in any report
