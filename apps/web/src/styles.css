@@ -15,6 +15,25 @@ body {
   align-items: start;
 }
 
+.project-grid > * {
+  min-width: 0;
+}
+
+/* Header context must never widen the page on narrow screens. */
+.header-breadcrumb {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.account-label {
+  max-width: 22ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 @media (min-width: 960px) {
   .project-grid {
     grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);

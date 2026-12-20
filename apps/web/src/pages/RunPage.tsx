@@ -11,7 +11,10 @@ import {
   Empty,
   Flex,
   Result,
+  Row,
+  Col,
   Skeleton,
+  Statistic,
   Timeline,
   Typography,
   theme as antdTheme,
@@ -152,6 +155,8 @@ export function RunPage({ runId, currentUserId }: { runId: string; currentUserId
   const blockers = [...new Set([...approvalBlockers, ...mergeBlockers])];
   const retry = retryEvent(feed.events);
   const lastStatus = `${run.status.replaceAll('_', ' ')} · attempt ${run.attempt} of ${run.maxAttempts}`;
+  const passedGates = evidence?.gates.filter((gate) => gate.status === 'passed').length ?? 0;
+  const totalGates = evidence?.gates.length ?? 0;
 
   return (
     <section aria-labelledby="run-title">
@@ -171,6 +176,24 @@ export function RunPage({ runId, currentUserId }: { runId: string; currentUserId
       <p className="sr-only" role="status" aria-live="polite">
         {lastStatus}
       </p>
+
+      <Row gutter={[token.margin, token.margin]} style={{ marginBottom: token.margin }}>
+        <Col xs={24} sm={8}>
+          <Card style={{ height: '100%' }}>
+            <Statistic title="Attempt" value={run.attempt} suffix={`of ${run.maxAttempts}`} />
+          </Card>
+        </Col>
+        <Col xs={24} sm={8}>
+          <Card style={{ height: '100%' }}>
+            <Statistic title="Quality gates" value={passedGates} suffix={`of ${totalGates} passed`} />
+          </Card>
+        </Col>
+        <Col xs={24} sm={8}>
+          <Card style={{ height: '100%' }}>
+            <Statistic title="Independent review" value={run.reviewStatus} styles={{ content: { textTransform: 'capitalize' } }} />
+          </Card>
+        </Col>
+      </Row>
 
       {feed.connection === 'reconnecting' && (
         <Alert
@@ -319,45 +342,51 @@ export function RunPage({ runId, currentUserId }: { runId: string; currentUserId
         )}
       </Card>
 
-      <Card
-        title={
-          <Typography.Title level={2} style={{ margin: 0 }}>
-            Quality gates
-          </Typography.Title>
-        }
-        style={{ marginBottom: token.margin }}
-      >
-        {evidence === null || evidence.gates.length === 0 ? (
-          <Typography.Text type="secondary">No gate results have been recorded yet.</Typography.Text>
-        ) : (
-          <ul className="gate-list">
-            {evidence.gates.map((gate) => (
-              <li key={gate.id}>
-                <Flex className="gate-head" align="center" justify="space-between" gap="small" wrap>
-                  <Typography.Text code>{gate.id}</Typography.Text>
-                  <StatusBadge status={gate.status} />
-                </Flex>
-                <pre className="payload">{gate.output || 'No output.'}</pre>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Card>
+      <Row gutter={[token.margin, token.margin]} style={{ marginBottom: token.margin }}>
+        <Col xs={24} xl={12}>
+          <Card
+            title={
+              <Typography.Title level={2} style={{ margin: 0 }}>
+                Quality gates
+              </Typography.Title>
+            }
+            style={{ height: '100%' }}
+          >
+            {evidence === null || evidence.gates.length === 0 ? (
+              <Typography.Text type="secondary">No gate results have been recorded yet.</Typography.Text>
+            ) : (
+              <ul className="gate-list">
+                {evidence.gates.map((gate) => (
+                  <li key={gate.id}>
+                    <Flex className="gate-head" align="center" justify="space-between" gap="small" wrap>
+                      <Typography.Text code>{gate.id}</Typography.Text>
+                      <StatusBadge status={gate.status} />
+                    </Flex>
+                    <pre className="payload">{gate.output || 'No output.'}</pre>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+        </Col>
 
-      <Card
-        title={
-          <Typography.Title level={2} style={{ margin: 0 }}>
-            Review evidence
-          </Typography.Title>
-        }
-        style={{ marginBottom: token.margin }}
-      >
-        <Flex align="center" gap="small" wrap>
-          <StatusBadge status={evidence?.review.status ?? run.reviewStatus} />
-          <Typography.Text type="secondary">by {evidence?.review.reviewer ?? 'orbit-independent-reviewer-v1'}</Typography.Text>
-        </Flex>
-        <Typography.Paragraph style={{ marginTop: token.marginXS }}>{evidence?.review.summary || 'No review summary recorded.'}</Typography.Paragraph>
-      </Card>
+        <Col xs={24} xl={12}>
+          <Card
+            title={
+              <Typography.Title level={2} style={{ margin: 0 }}>
+                Review evidence
+              </Typography.Title>
+            }
+            style={{ height: '100%' }}
+          >
+            <Flex align="center" gap="small" wrap>
+              <StatusBadge status={evidence?.review.status ?? run.reviewStatus} />
+              <Typography.Text type="secondary">by {evidence?.review.reviewer ?? 'orbit-independent-reviewer-v1'}</Typography.Text>
+            </Flex>
+            <Typography.Paragraph style={{ marginTop: token.marginXS }}>{evidence?.review.summary || 'No review summary recorded.'}</Typography.Paragraph>
+          </Card>
+        </Col>
+      </Row>
 
       <Card
         title={

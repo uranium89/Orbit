@@ -1,6 +1,6 @@
 import type { OrbitConfig, ProjectDto, RunDto, StoryDto } from '@orbit/contracts';
 import { PlayCircleOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
-import { Alert, Button, Card, Collapse, Empty, Flex, Form, Input, Listy, Skeleton, Tag, Typography, theme as antdTheme } from 'antd';
+import { Alert, Button, Card, Collapse, Descriptions, Empty, Flex, Form, Input, Listy, Skeleton, Tag, Typography, theme as antdTheme } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { api, errorMessage } from '../api';
@@ -93,6 +93,17 @@ export function ProjectPage({ projectId }: { projectId: string }) {
         A story becomes a run. The worker isolates the change, runs the gates and leaves the evidence for you.
       </Typography.Paragraph>
 
+      <Card title="Project overview" style={{ marginBottom: token.margin }}>
+        <Descriptions
+          column={{ xs: 1, sm: 1, md: 3 }}
+          items={[
+            { key: 'repository', label: 'Repository', children: project?.name ?? 'Loading…' },
+            { key: 'branch', label: 'Default branch', children: <Typography.Text code>{project?.defaultBranch ?? '…'}</Typography.Text> },
+            { key: 'created', label: 'Created', children: project ? formatDate(project.createdAt) : '…' },
+          ]}
+        />
+      </Card>
+
       <Alert
         type="info"
         showIcon
@@ -147,6 +158,7 @@ export function ProjectPage({ projectId }: { projectId: string }) {
               Stories
             </Typography.Title>
           }
+          extra={stories ? <Tag>{stories.length}</Tag> : undefined}
         >
           {stories === null ? (
             <Skeleton active paragraph={{ rows: 3 }} title={false} />
@@ -246,6 +258,7 @@ export function ProjectPage({ projectId }: { projectId: string }) {
             Runs
           </Typography.Title>
         }
+        extra={runs ? <Tag>{runs.length}</Tag> : undefined}
         style={{ marginTop: token.margin }}
       >
         {runs === null ? (
