@@ -21,6 +21,16 @@ describe('API and PostgreSQL component boundary', () => {
     expect(migrations.rows.map((row) => row.name)).toEqual(['001_initial.sql', '002_project_members.sql', '003_run_transitions.sql', '004_merge_evidence.sql']);
   });
 
+  it('refuses to run an older application against a newer recorded schema', async () => {
+    await stack.app.store.pool.query("INSERT INTO schema_migrations (name) VALUES ('999_future.sql') ON CONFLICT DO NOTHING");
+    try {
+      await expect(stack.app.store.migrate()).rejects.toThrow(/DATABASE_SCHEMA_INCOMPATIBLE.*999_future/);
+    } finally {
+      await stack.app.store.pool.query("DELETE FROM schema_migrations WHERE name = '999_future.sql'");
+    }
+    await expect(stack.app.store.migrate()).resolves.toBeUndefined();
+  });
+
   it('checks readiness and rejects unauthenticated project reads', async () => {
     const ready = await stack.app.inject({ method: 'GET', url: '/health/ready' });
     expect(ready.statusCode).toBe(200);

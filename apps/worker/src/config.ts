@@ -43,6 +43,12 @@ const workerConfigSchema = z
       .max(2 * 1024 * 1024 * 1024)
       .default(256 * 1024 * 1024),
     agentMaxOpenFiles: z.number().int().min(16).max(65_536).default(2_048),
+    agentMinFreeBytes: z
+      .number()
+      .int()
+      .min(0)
+      .max(10 * 1024 * 1024 * 1024 * 1024)
+      .default(256 * 1024 * 1024),
   })
   .strict();
 
@@ -67,6 +73,7 @@ const environmentNames: Record<keyof WorkerConfig, string> = {
   agentMaxLineBytes: 'ORBIT_AGENT_MAX_LINE_BYTES',
   agentMaxFileBytes: 'ORBIT_AGENT_MAX_FILE_BYTES',
   agentMaxOpenFiles: 'ORBIT_AGENT_MAX_OPEN_FILES',
+  agentMinFreeBytes: 'ORBIT_AGENT_MIN_FREE_BYTES',
 };
 
 /** Credential names that would turn the fa allowlist into a database, Docker or worker-secret channel. */
@@ -124,6 +131,7 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
     agentMaxLineBytes: numberFromEnv(env.ORBIT_AGENT_MAX_LINE_BYTES, 1024 * 1024),
     agentMaxFileBytes: numberFromEnv(env.ORBIT_AGENT_MAX_FILE_BYTES, 256 * 1024 * 1024),
     agentMaxOpenFiles: numberFromEnv(env.ORBIT_AGENT_MAX_OPEN_FILES, 2_048),
+    agentMinFreeBytes: numberFromEnv(env.ORBIT_AGENT_MIN_FREE_BYTES, 256 * 1024 * 1024),
   });
   if (!result.success) {
     const details = result.error.issues.map((issue) => {

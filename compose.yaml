@@ -120,6 +120,30 @@ services:
     cap_drop:
       - ALL
 
+  # Operator-only profile: backup, restore, upgrade and rollback. It is never
+  # started by `docker compose up` and has no published port.
+  ops:
+    build:
+      context: .
+      dockerfile: Dockerfile.ops
+    profiles: ['ops']
+    command: ['node', '-e', "console.log('Use: npm run db:backup|db:verify-backup|db:restore|db:upgrade|db:rollback')"]
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-orbit}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-orbit}
+      ORBIT_REPOSITORY_ROOT: /data/repositories
+      ORBIT_BACKUP_ROOT: /data/backups
+    volumes:
+      - repositories:/data/repositories
+      - backups:/data/backups
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: 'no'
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
   web:
     build:
       context: .
@@ -143,3 +167,4 @@ services:
 volumes:
   postgres-data:
   repositories:
+  backups:

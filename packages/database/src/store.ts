@@ -1,7 +1,9 @@
-import { readdir, readFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { assertTransition, authorizeMerge, mergeReadiness, retryDecision, type QualityGate, type RunActor, type RunTransitionCause } from '@orbit/core';
 import type { RunStatus, StoryDto } from '@orbit/contracts';
 import { Pool, type PoolClient, type QueryResultRow } from 'pg';
+
+import { assertSchemaCompatible, availableMigrations } from './schema.ts';
 
 import {
   claimedRunDto,
@@ -45,7 +47,14 @@ export class OrbitStore {
         applied_at timestamptz NOT NULL DEFAULT now()
       )`);
       const migrationsDirectory = new URL('../migrations/', import.meta.url);
-      const names = (await readdir(migrationsDirectory)).filter((name) => name.endsWith('.sql')).sort();
+      const names = await availableMigrations();
+      const recorded = await client.query('SELECT name FROM schema_migrations ORDER BY name');
+      // Refuse to run an older application against a newer schema (for example
+      // after an application rollback that skipped the pre-upgrade backup).
+      assertSchemaCompatible(
+        recorded.rows.map((row: { name: string }) => row.name),
+        names,
+      );
       for (const name of names) {
         const applied = await client.query('SELECT 1 FROM schema_migrations WHERE name = $1', [name]);
         if (applied.rows[0]) continue;

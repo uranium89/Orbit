@@ -147,6 +147,26 @@ describe('isolated worker vertical slice', () => {
     expect((await stack.app.store.getRun(run.id))!.status).toBe('FAILED');
   });
 
+  it('fails before starting the agent when free disk space is below the configured reserve', async () => {
+    const cookie = await stack.sessionFor(adminEmail);
+    const { projectId, storyId } = await createProjectAndStory(stack, cookie);
+    const { run } = await dispatch(projectId, storyId);
+
+    expect(await runWorkerOnce(stack.app.store, new FakeAgentAdapter(), 'worker-disk-full', 10_000, 60, { minFreeBytes: Number.MAX_SAFE_INTEGER })).toBe(true);
+    const retried = (await stack.app.store.getRun(run.id))!;
+    expect(retried.status).toBe('QUEUED');
+    expect(retried.error).toContain('INSUFFICIENT_DISK_SPACE');
+    const events = await stack.app.store.listEvents(run.id);
+    expect(events.map((event) => event.type)).toContain('run.retry');
+    expect(events.map((event) => event.type)).not.toContain('gates.started');
+
+    // Consume the retry so the shared stack has no queued run for the next test.
+    expect(await runWorkerOnce(stack.app.store, new FakeAgentAdapter(), 'worker-disk-full-2', 10_000, 60, { minFreeBytes: Number.MAX_SAFE_INTEGER })).toBe(
+      true,
+    );
+    expect((await stack.app.store.getRun(run.id))!.status).toBe('FAILED');
+  });
+
   it('fails the execution path instead of advancing run state when agent output is malformed', async () => {
     const cookie = await stack.sessionFor(adminEmail);
     const { projectId, storyId } = await createProjectAndStory(stack, cookie);

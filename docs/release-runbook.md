@@ -116,7 +116,17 @@ This records health responses, the ordered event stream, gate/review/diff eviden
 denial before approval, the approval, the merge, and the final Git state of the managed repository
 (second parent, ancestry, branch head, exact diff match) into `reports/release-evidence.json`.
 
-## 8. Stop or reset
+## 8. Back up before changing the deployment
+
+The supported backup, restore, upgrade and rollback procedures, RPO/RTO targets and retention
+guidance are in [operations-runbook.md](./operations-runbook.md). At minimum, take a verified
+backup before an upgrade:
+
+```sh
+docker compose --profile ops run --rm ops npm run db:backup
+```
+
+## 9. Stop or reset
 
 ```sh
 docker compose down      # keeps data
@@ -201,6 +211,7 @@ therefore converges on an observable terminal run.
 | `ORBIT_AGENT_MAX_LINE_BYTES`   | `1048576`   | 1 KiB–10 MiB   |
 | `ORBIT_AGENT_MAX_FILE_BYTES`   | `268435456` | 1 KiB–2 GiB    |
 | `ORBIT_AGENT_MAX_OPEN_FILES`   | `2048`      | 16–65536       |
+| `ORBIT_AGENT_MIN_FREE_BYTES`   | `268435456` | 0–10 TiB       |
 
 ### Live acceptance smoke
 

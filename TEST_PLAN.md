@@ -298,3 +298,45 @@ Real-artifact evidence (installed `fa` 0.4.0, no live model call, no provider cr
 - `npm run test:mutation` passes: 99.15% (116 killed, 1 survived) against the 80% break threshold.
 - `npm run audit` reports no high/critical advisory; 14 moderate advisories remain (`RR-4`).
 - Live acceptance smoke: not run. It needs provider credentials and an approved paid call, so live `fa` success remains the release blocker `RR-7`.
+
+## Issue #24: backup, restore, upgrade and rollback operations
+
+Scope: consistent PostgreSQL + managed-repository backups, verified restore into a fresh
+database/directory, pre-upgrade backup and versioned migration compatibility, rollback through a
+verified backup, disk-capacity preflight for backup/agent work, and operator runbooks with
+RPO/RTO. No live model call, remote target or production credential is used.
+
+| #   | Type                 | Status | Command or artifact                                           | Reason                                                                                                                                                                                                                                                |
+| --- | -------------------- | ------ | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Unit tests           | run    | `npm run test:unit`                                           | Schema comparison (equal/older/newer), disk-capacity preflight, URL validation without echoing the URL, and manifest traversal/format rejection.                                                                                                      |
+| 2   | Component tests      | run    | `npm run test:component`                                      | Real PostgreSQL 18.1 testcontainer + real bare Git repositories: full backup/restore drill with application reads and `git fsck`, interrupted backup, non-empty restore refusal, previous-schema upgrade and rollback, incompatible rollback refusal. |
+| 3   | Functional tests     | run    | `npm run test:functional`                                     | Existing authenticated project/story and membership behavior is unchanged by the migration guard.                                                                                                                                                     |
+| 4   | Contract tests       | run    | `npm run test:contract`                                       | The `fa` adapter, OpenAPI, DTO and `.orbit.yml` contracts are unchanged.                                                                                                                                                                              |
+| 6   | Regression tests     | run    | `npx vitest run tests/domain/run-policy.spec.ts`              | Merge remains fail-closed with explicit human approval.                                                                                                                                                                                               |
+| 9   | Property-based tests | run    | `npm run test:property`                                       | Existing run-state, JSONL and redaction properties still hold.                                                                                                                                                                                        |
+| 12  | Static analysis      | run    | `npm run typecheck`                                           | Strict TypeScript over the operations module, CLI, worker preflight and tests.                                                                                                                                                                        |
+| 13  | Lint / formatting    | run    | `npm run lint`; `npm run format:check`                        | 0 errors (3 pre-existing React hook warnings); Prettier clean.                                                                                                                                                                                        |
+| 14  | Coverage tests       | run    | `npm run test:coverage`                                       | Overall thresholds still pass with the operations module included; the thin CLI entrypoint is excluded like `migrate.ts`.                                                                                                                             |
+| 19  | Penetration tests    | run    | `npm run test:security`                                       | Authorization/IDOR and merge authorization are unchanged.                                                                                                                                                                                             |
+| 20  | Threat modeling      | run    | `THREAT_MODEL.md`; Design `securityReview`; secret inspection | T22–T24 cover backup metadata leakage, interrupted overwrite and incompatible rollback; RR-9 records unencrypted backups.                                                                                                                             |
+
+Real-artifact evidence:
+
+- Drill environment: Docker 29.1.3, PostgreSQL 18.1 testcontainer (`postgres:18.1-alpine`),
+  real bare Git repositories, Node.js v24.23.0. This is a local container drill, not a fresh
+  physical host.
+- `npm run test:unit` passes: 11 files, 76 tests.
+- `npm run test:component` passes: 4 files, 31 tests (the operations drill is 5 tests; the worker disk-capacity preflight and the newer-schema startup refusal are covered too).
+- `npm run test:functional` passes: 3 files, 8 tests.
+- `npm run test:security` passes: 3 files, 11 tests.
+- `npm run test:contract` passes: 5 files, 35 tests.
+- `npm run test:coverage` passes: 30 files, 190 tests; statements 85.33%, lines 90.13% (the thin
+  CLI entrypoint is excluded from coverage like `migrate.ts`).
+- `npm run typecheck`, `npm run lint` (0 errors) and `npm run format:check` pass.
+- Compose operator drill (fresh Compose project and volumes, `ops` profile, PostgreSQL 18.1, one
+  managed repository): `db:backup`, `db:verify-backup`, then `db:restore --replace` succeeded;
+  PostgreSQL still returned `1|1|1` for users/projects/stories and `git fsck --strict` plus the
+  `main` head check passed on the restored repository.
+- A fresh physical-host execution was not performed. The Compose drill above runs the documented
+  operator commands on fresh containers and volumes; `docs/operations-runbook.md` contains the
+  full fresh-host procedure.

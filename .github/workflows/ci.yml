@@ -153,6 +153,14 @@ jobs:
           EOF
       - name: Start the stack
         run: docker compose up --build -d
+      - name: Build the operations image
+        run: docker compose --profile ops build ops
+      - name: Backup and verify the running deployment
+        run: |
+          output=$(docker compose --profile ops run --rm ops npm run db:backup 2>/dev/null | tail -1)
+          echo "$output"
+          path=$(node -e "process.stdout.write(JSON.parse(process.argv[1]).backup)" "$output")
+          docker compose --profile ops run --rm ops npm run db:verify-backup -- --backup "$path"
       - name: 'Smoke (documented limit: 60s)'
         run: npm run test:smoke
       - name: API acceptance (login -> gates/review -> approval -> merge)
