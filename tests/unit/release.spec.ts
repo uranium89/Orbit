@@ -192,8 +192,10 @@ describe('release manifest', () => {
 
   it('rejects duplicate, unsafe or unhashed artifacts', () => {
     expect(() => createReleaseManifest(manifest({ artifacts: [artifact(), artifact()] }))).toThrow(/duplicate/i);
+    expect(() => createReleaseManifest(manifest({ desktop: [artifact()] }))).toThrow(/duplicate/i);
     expect(() => createReleaseManifest(manifest({ artifacts: [artifact({ name: '../escape.tar' })] }))).toThrow(/name/i);
     expect(() => createReleaseManifest(manifest({ artifacts: [artifact({ sha256: 'not-a-hash' })] }))).toThrow(/sha256/i);
+    expect(createReleaseManifest(manifest({ artifacts: [artifact({ name: '.env.example', kind: 'compose' })] })).artifacts).toHaveLength(1);
   });
 
   it('requires an image tag for the release version and a valid image id', () => {

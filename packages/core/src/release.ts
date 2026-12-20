@@ -14,7 +14,7 @@ const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const SHA1_PATTERN = /^[0-9a-f]{40}$/;
 const SHA256_PATTERN = /^[0-9a-f]{64}$/;
 const IMAGE_ID_PATTERN = /^sha256:[0-9a-f]{64}$/;
-const ARTIFACT_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+const ARTIFACT_NAME_PATTERN = /^(?!\.{1,2}$)[A-Za-z0-9._-]+$/;
 
 export interface Semver {
   readonly major: number;

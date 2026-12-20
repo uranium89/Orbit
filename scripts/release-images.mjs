@@ -51,7 +51,7 @@ images.push({ service: 'postgres', tag: postgresTag, id: imageId(postgresTag), s
 
 // The overlay must cover every service with the recorded image and forbid pulls.
 const config = JSON.parse(
-  execFileSync('docker', ['compose', '-f', 'compose.yaml', '-f', 'compose.release.yaml', 'config', '--format', 'json'], {
+  execFileSync('docker', ['compose', '--profile', 'ops', '-f', 'compose.yaml', '-f', 'compose.release.yaml', 'config', '--format', 'json'], {
     cwd: root,
     encoding: 'utf8',
     env: {

@@ -258,7 +258,7 @@ async function manifest(args) {
   const desktop = [];
   if (existsSync(resolve(root, values.desktop))) {
     for (const name of readdirSync(resolve(root, values.desktop)).sort()) {
-      if (!name.endsWith('.AppImage') && !name.endsWith('.deb')) continue;
+      if ((!name.endsWith('.AppImage') && !name.endsWith('.deb')) || !name.includes(`-${version}-`)) continue;
       await copyArtifact(resolve(root, values.desktop), staging, name, 'desktop');
       desktop.push({ name, kind: 'desktop', sha256: await sha256File(join(staging, name)), bytes: (await stat(join(staging, name))).size });
     }
@@ -268,20 +268,18 @@ async function manifest(args) {
   if (!existsSync(imagesPath)) throw new Error(`Missing ${values.images}; run: npm run release:images`);
   const images = readJson(imagesPath);
 
-  const artifactNames = readdirSync(staging)
-    .filter((name) => !['SHA256SUMS', 'MANIFEST.json', 'release-notes.md'].includes(name))
-    .sort();
+  // An explicit list, not a directory scan: a stale file from another build can
+  // never end up checksummed into this candidate.
+  const artifactInputs = [
+    { name: 'compose.yaml', kind: 'compose' },
+    { name: 'compose.release.yaml', kind: 'compose' },
+    { name: '.env.example', kind: 'compose' },
+    { name: sourceArchive, kind: 'source' },
+    { name: imageArchive, kind: 'image-archive' },
+  ];
   const artifacts = [];
-  for (const name of artifactNames) {
-    const kind =
-      name.endsWith('.tar') && name.startsWith('orbit-images-')
-        ? 'image-archive'
-        : name.startsWith('orbit-source-')
-          ? 'source'
-          : name.endsWith('.AppImage') || name.endsWith('.deb')
-            ? 'desktop'
-            : 'compose';
-    artifacts.push({ name, kind, sha256: await sha256File(join(staging, name)), bytes: (await stat(join(staging, name))).size });
+  for (const input of artifactInputs) {
+    artifacts.push({ ...input, sha256: await sha256File(join(staging, input.name)), bytes: (await stat(join(staging, input.name))).size });
   }
 
   const releaseManifest = createReleaseManifest({
@@ -300,7 +298,7 @@ async function manifest(args) {
     artifacts,
   });
   await writeFile(join(staging, 'MANIFEST.json'), serializeManifest(releaseManifest));
-  await writeFile(join(staging, 'SHA256SUMS'), formatChecksums(artifacts));
+  await writeFile(join(staging, 'SHA256SUMS'), formatChecksums([...artifacts, ...desktop]));
   const notes = renderReleaseNotes({
     version,
     date,
@@ -329,7 +327,7 @@ async function verify(args) {
   const manifest = readJson(join(staging, 'MANIFEST.json'));
   const expected = parseChecksums(await readFile(join(staging, 'SHA256SUMS'), 'utf8'));
   const actual = [];
-  for (const artifact of manifest.artifacts) {
+  for (const artifact of [...manifest.artifacts, ...manifest.desktop]) {
     const path = join(staging, artifact.name);
     if (!existsSync(path)) {
       problems.push(`missing artifact: ${artifact.name}`);
