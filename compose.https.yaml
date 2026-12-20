@@ -1,0 +1,39 @@
+# Supported HTTPS reverse-proxy profile for a controlled self-hosted beta.
+#
+#   docker compose -f compose.yaml -f compose.https.yaml up --build -d
+#
+# Required operator inputs:
+#   ORBIT_PUBLIC_ORIGIN  public https origin, e.g. https://orbit.example.com
+#   ORBIT_TLS_CERT_FILE  path to the certificate chain (PEM)
+#   ORBIT_TLS_KEY_FILE   path to the private key (PEM)
+#
+# Optional:
+#   ORBIT_HTTPS_BIND     host interface for the TLS port (default 127.0.0.1)
+#   ORBIT_HTTPS_PORT     host TLS port (default 8443)
+#
+# The TLS port is published on loopback by default. Exposing it to another
+# interface is an explicit operator decision, never an accident. The API itself
+# is never published and only trusts the single web proxy hop.
+services:
+  api:
+    environment:
+      ORBIT_DEPLOYMENT_PROFILE: production
+      COOKIE_SECURE: 'true'
+      ORBIT_TRUST_PROXY: 'true'
+      ORBIT_PUBLIC_ORIGIN: ${ORBIT_PUBLIC_ORIGIN:?Set ORBIT_PUBLIC_ORIGIN to the public https origin}
+      ORBIT_LOGIN_ACCOUNT_MAX_FAILURES: ${ORBIT_LOGIN_ACCOUNT_MAX_FAILURES:-5}
+      ORBIT_LOGIN_ACCOUNT_WINDOW_SECONDS: ${ORBIT_LOGIN_ACCOUNT_WINDOW_SECONDS:-900}
+      ORBIT_LOGIN_ADDRESS_MAX_FAILURES: ${ORBIT_LOGIN_ADDRESS_MAX_FAILURES:-20}
+      ORBIT_LOGIN_ADDRESS_WINDOW_SECONDS: ${ORBIT_LOGIN_ADDRESS_WINDOW_SECONDS:-900}
+      ORBIT_AUTHENTICATED_RATE_LIMIT_MAX: ${ORBIT_AUTHENTICATED_RATE_LIMIT_MAX:-600}
+      ORBIT_DISPATCH_RATE_LIMIT_MAX: ${ORBIT_DISPATCH_RATE_LIMIT_MAX:-30}
+
+  web:
+    # `!override` replaces the base HTTP publication instead of adding to it.
+    # Requires Docker Compose v2.24.4 or newer.
+    ports: !override
+      - '${ORBIT_HTTPS_BIND:-127.0.0.1}:${ORBIT_HTTPS_PORT:-8443}:8443'
+    volumes:
+      - ./deploy/nginx/https.conf:/etc/nginx/conf.d/default.conf:ro
+      - ${ORBIT_TLS_CERT_FILE:?Set ORBIT_TLS_CERT_FILE to the PEM certificate chain}:/etc/nginx/tls/tls.crt:ro
+      - ${ORBIT_TLS_KEY_FILE:?Set ORBIT_TLS_KEY_FILE to the PEM private key}:/etc/nginx/tls/tls.key:ro

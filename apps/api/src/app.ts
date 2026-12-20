@@ -16,6 +16,7 @@ import {
 import { branchHead, createManagedRepository, OrbitStore, removeManagedRepository } from '@orbit/database';
 import { ZodError, z } from 'zod';
 
+import { LoginThrottle } from './auth/login-throttle.ts';
 import { hashPassword, verifyPassword } from './auth/password.ts';
 import { authenticate, authorizeResource } from './auth/authorization.ts';
 import { SESSION_TTL_SECONDS, createSessionToken, hashSessionToken, sessionCookieOptions } from './auth/session.ts';
@@ -51,7 +52,10 @@ export async function createApp(options: { config: AppConfig; logger: boolean; l
         }
       : false,
     bodyLimit: 1_048_576,
-    trustProxy: false,
+    // Never trust client-supplied forwarding headers by default. In production
+    // exactly one reverse proxy (the HTTPS web ingress) is trusted; more hops
+    // would require a deliberate code/config change.
+    trustProxy: options.config.trustProxy ? (_address: string, hop: number) => hop === 0 : false,
   });
   const store = new OrbitStore(options.config.databaseUrl);
   app.decorate('orbitConfig', options.config);
@@ -59,13 +63,57 @@ export async function createApp(options: { config: AppConfig; logger: boolean; l
   await app.register(cookie);
   await app.register(rateLimit, { global: false });
 
+  const loginThrottle = new LoginThrottle({
+    accountMaxFailures: options.config.loginAccountMaxFailures,
+    accountWindowMs: options.config.loginAccountWindowSeconds * 1000,
+    addressMaxFailures: options.config.loginAddressMaxFailures,
+    addressWindowMs: options.config.loginAddressWindowSeconds * 1000,
+  });
+
+  // Authenticated workloads are bounded per user, not per address, so shared
+  // NATs do not throttle each other and one account cannot monopolize the API.
+  const authenticatedRateLimit = app.rateLimit({
+    max: options.config.authenticatedRateLimitMax,
+    timeWindow: '1 minute',
+    keyGenerator: (request) => request.orbitUser?.id ?? request.ip,
+    groupId: 'authenticated-api',
+  });
+  // Pre-handler order matters: authenticate first, then apply the per-user
+  // bucket, then resolve the resource. Route tables below share this prefix.
+  const authenticatedPreHandler = [authenticate, authenticatedRateLimit];
+
+  app.addHook('onSend', async (_request, reply, payload) => {
+    reply.header('x-content-type-options', 'nosniff');
+    reply.header('referrer-policy', 'no-referrer');
+    reply.header('x-frame-options', 'DENY');
+    reply.header('content-security-policy', "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+    reply.header('permissions-policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
+    reply.header('cross-origin-opener-policy', 'same-origin');
+    reply.header('cross-origin-resource-policy', 'same-origin');
+    // HSTS only for the HTTPS production profile: sending it from plain-HTTP
+    // localhost would poison the developer's browser for other local services.
+    if (options.config.deploymentProfile === 'production') {
+      reply.header('strict-transport-security', 'max-age=31536000; includeSubDomains');
+    }
+    return payload;
+  });
+
   app.addHook('onRequest', async (request, reply) => {
     if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method)) {
       const fetchSite = request.headers['sec-fetch-site'];
       if (fetchSite === 'cross-site') return reply.status(403).send({ error: { code: 'CROSS_SITE_REQUEST', message: 'Cross-site requests are not allowed.' } });
       const origin = request.headers.origin;
-      if (origin && new URL(origin).host !== request.headers.host) {
-        return reply.status(403).send({ error: { code: 'CROSS_SITE_REQUEST', message: 'Cross-site requests are not allowed.' } });
+      if (origin) {
+        let originHost: string | null = null;
+        try {
+          originHost = new URL(origin).host;
+        } catch {
+          originHost = null;
+        }
+        const expectedHost = options.config.publicOrigin ? new URL(options.config.publicOrigin).host : request.headers.host;
+        if (!originHost || originHost !== expectedHost) {
+          return reply.status(403).send({ error: { code: 'CROSS_SITE_REQUEST', message: 'Cross-site requests are not allowed.' } });
+        }
       }
     }
   });
@@ -118,14 +166,24 @@ export async function createApp(options: { config: AppConfig; logger: boolean; l
 
   app.post('/api/auth/login', { config: { rateLimit: { max: 5, timeWindow: '1 minute' } } }, async (request, reply) => {
     const input = parse(loginRequestSchema, request.body);
+    const throttle = loginThrottle.check(input.email, request.ip);
+    if (!throttle.allowed) {
+      reply.header('retry-after', String(throttle.retryAfterSeconds));
+      return reply.status(429).send({ error: { code: 'TOO_MANY_ATTEMPTS', message: 'Too many sign-in attempts. Wait and try again.' } });
+    }
     const user = await store.findUserByEmail(input.email);
     if (!user) {
+      // Equalize the response cost for unknown accounts instead of revealing
+      // existence through timing.
       await hashPassword(input.password);
+      loginThrottle.recordFailure(input.email, request.ip);
       return reply.status(401).send({ error: { code: 'INVALID_CREDENTIALS', message: 'Email or password is incorrect.' } });
     }
     if (!(await verifyPassword(input.password, user.passwordHash))) {
+      loginThrottle.recordFailure(input.email, request.ip);
       return reply.status(401).send({ error: { code: 'INVALID_CREDENTIALS', message: 'Email or password is incorrect.' } });
     }
+    loginThrottle.recordSuccess(input.email);
     const token = createSessionToken();
     const cookieOptions = sessionCookieOptions(options.config.cookieSecure);
     await store.createSession(hashSessionToken(token), user.id, new Date(Date.now() + SESSION_TTL_SECONDS * 1000));
@@ -133,7 +191,7 @@ export async function createApp(options: { config: AppConfig; logger: boolean; l
     return { user: { id: user.id, email: user.email } };
   });
 
-  app.post('/api/auth/logout', { preHandler: authenticate }, async (request, reply) => {
+  app.post('/api/auth/logout', { preHandler: authenticatedPreHandler }, async (request, reply) => {
     const token = request.cookies.orbit_session!;
     await store.deleteSession(hashSessionToken(token));
     const cookieOptions = sessionCookieOptions(options.config.cookieSecure);
@@ -146,18 +204,18 @@ export async function createApp(options: { config: AppConfig; logger: boolean; l
     return reply.status(204).send();
   });
 
-  app.get('/api/auth/me', { preHandler: authenticate }, async (request) => ({ user: { id: request.orbitUser.id, email: request.orbitUser.email } }));
+  app.get('/api/auth/me', { preHandler: authenticatedPreHandler }, async (request) => ({ user: { id: request.orbitUser.id, email: request.orbitUser.email } }));
 
-  app.get('/api/projects', { preHandler: authenticate }, async (request) => {
+  app.get('/api/projects', { preHandler: authenticatedPreHandler }, async (request) => {
     const projects = await store.listProjects(request.orbitUser.id);
     return { projects: projects.map(publicProject) };
   });
 
-  app.get('/api/projects/:projectId', { preHandler: [authenticate, authorizeResource] }, async (request) => ({
+  app.get('/api/projects/:projectId', { preHandler: [...authenticatedPreHandler, authorizeResource] }, async (request) => ({
     project: publicProject(request.orbitProject!),
   }));
 
-  app.get('/api/projects/:projectId/config', { preHandler: [authenticate, authorizeResource] }, async (request, reply) => {
+  app.get('/api/projects/:projectId/config', { preHandler: [...authenticatedPreHandler, authorizeResource] }, async (request, reply) => {
     const project = request.orbitProject!;
     const config = await readProjectOrbitConfig(project.repositoryPath, project.defaultBranch);
     if (!config) {
@@ -166,7 +224,7 @@ export async function createApp(options: { config: AppConfig; logger: boolean; l
     return { config };
   });
 
-  app.post('/api/projects', { preHandler: authenticate }, async (request, reply) => {
+  app.post('/api/projects', { preHandler: authenticatedPreHandler }, async (request, reply) => {
     const input = parse(projectRequestSchema, request.body);
     const projectId = randomUUID();
     const repositoryPath = await createManagedRepository(options.config.repositoryRoot, projectId);
@@ -180,46 +238,64 @@ export async function createApp(options: { config: AppConfig; logger: boolean; l
     }
   });
 
-  app.get('/api/projects/:projectId/stories', { preHandler: [authenticate, authorizeResource] }, async (request) => {
+  app.get('/api/projects/:projectId/stories', { preHandler: [...authenticatedPreHandler, authorizeResource] }, async (request) => {
     const project = request.orbitProject!;
     return { stories: await store.listStories(project.id) };
   });
 
-  app.get('/api/projects/:projectId/stories/:storyId', { preHandler: [authenticate, authorizeResource] }, async (request) => ({
+  app.get('/api/projects/:projectId/stories/:storyId', { preHandler: [...authenticatedPreHandler, authorizeResource] }, async (request) => ({
     story: request.orbitStory!,
   }));
 
-  app.post('/api/projects/:projectId/stories', { preHandler: [authenticate, authorizeResource] }, async (request, reply) => {
+  app.post('/api/projects/:projectId/stories', { preHandler: [...authenticatedPreHandler, authorizeResource] }, async (request, reply) => {
     const project = request.orbitProject!;
     const story = await store.createStory(project.id, parse(storyRequestSchema, request.body));
     return reply.status(201).send({ story });
   });
 
-  app.get('/api/projects/:projectId/runs', { preHandler: [authenticate, authorizeResource] }, async (request) => {
+  app.get('/api/projects/:projectId/runs', { preHandler: [...authenticatedPreHandler, authorizeResource] }, async (request) => {
     const project = request.orbitProject!;
     const runs = await store.listRuns(project.id);
     return { runs: runs.map(publicRun) };
   });
 
-  app.post('/api/stories/:storyId/runs', { preHandler: [authenticate, authorizeResource] }, async (request, reply) => {
-    const story = request.orbitStory!;
-    const idempotencyKey = parse(idempotencyKeySchema, request.headers['idempotency-key']);
-    const result = await store.createRun({
-      id: randomUUID(),
-      projectId: story.projectId,
-      storyId: story.id,
-      idempotencyKey,
-      actor: { type: 'user', id: request.orbitUser.id },
-    });
-    if (result.created) await store.appendEvent(result.run.id, 'run.queued', { storyTitle: story.title });
-    return reply.status(result.created ? 201 : 200).send({ run: publicRun(result.run), idempotentReplay: !result.created });
-  });
+  // Run dispatch is the agent-workload boundary, so it uses its own stricter
+  // per-user bucket instead of the general authenticated bucket. The route hook
+  // runs after authenticate/authorize, which is why it is configured here.
+  app.post(
+    '/api/stories/:storyId/runs',
+    {
+      preHandler: [authenticate, authorizeResource],
+      config: {
+        rateLimit: {
+          max: options.config.dispatchRateLimitMax,
+          timeWindow: '1 minute',
+          hook: 'preHandler',
+          keyGenerator: (request) => request.orbitUser?.id ?? request.ip,
+          groupId: 'run-dispatch',
+        },
+      },
+    },
+    async (request, reply) => {
+      const story = request.orbitStory!;
+      const idempotencyKey = parse(idempotencyKeySchema, request.headers['idempotency-key']);
+      const result = await store.createRun({
+        id: randomUUID(),
+        projectId: story.projectId,
+        storyId: story.id,
+        idempotencyKey,
+        actor: { type: 'user', id: request.orbitUser.id },
+      });
+      if (result.created) await store.appendEvent(result.run.id, 'run.queued', { storyTitle: story.title });
+      return reply.status(result.created ? 201 : 200).send({ run: publicRun(result.run), idempotentReplay: !result.created });
+    },
+  );
 
-  app.get('/api/runs/:runId', { preHandler: [authenticate, authorizeResource] }, async (request) => {
+  app.get('/api/runs/:runId', { preHandler: [...authenticatedPreHandler, authorizeResource] }, async (request) => {
     return { run: publicRun(request.orbitRun!) };
   });
 
-  app.get('/api/runs/:runId/events', { preHandler: [authenticate, authorizeResource] }, async (request, reply) => {
+  app.get('/api/runs/:runId/events', { preHandler: [...authenticatedPreHandler, authorizeResource] }, async (request, reply) => {
     const run = request.orbitRun!;
     const runId = run.id;
     const query = z
@@ -266,17 +342,17 @@ export async function createApp(options: { config: AppConfig; logger: boolean; l
     return { events: await store.listEvents(runId, query.after, query.limit) };
   });
 
-  app.get('/api/runs/:runId/transitions', { preHandler: [authenticate, authorizeResource] }, async (request) => ({
+  app.get('/api/runs/:runId/transitions', { preHandler: [...authenticatedPreHandler, authorizeResource] }, async (request) => ({
     transitions: await store.listTransitions(request.orbitRun!.id),
   }));
 
-  app.get('/api/runs/:runId/evidence', { preHandler: [authenticate, authorizeResource] }, async (request, reply) => {
+  app.get('/api/runs/:runId/evidence', { preHandler: [...authenticatedPreHandler, authorizeResource] }, async (request, reply) => {
     const evidence = await store.getEvidence(request.orbitRun!.id);
     if (!evidence) return reply.status(404).send({ error: { code: 'NOT_FOUND', message: 'Resource not found.' } });
     return { evidence: { ...evidence, run: publicRun(evidence.run) } };
   });
 
-  app.post('/api/runs/:runId/approval', { preHandler: [authenticate, authorizeResource] }, async (request) => {
+  app.post('/api/runs/:runId/approval', { preHandler: [...authenticatedPreHandler, authorizeResource] }, async (request) => {
     const run = request.orbitRun!;
     const { commitSha } = parse(approvalRequestSchema, request.body);
     let approved;
@@ -290,7 +366,7 @@ export async function createApp(options: { config: AppConfig; logger: boolean; l
     return { run: publicRun(approved) };
   });
 
-  app.post('/api/runs/:runId/merge', { preHandler: [authenticate, authorizeResource] }, async (request, reply) => {
+  app.post('/api/runs/:runId/merge', { preHandler: [...authenticatedPreHandler, authorizeResource] }, async (request, reply) => {
     const runId = request.orbitRun!.id;
     const { commitSha } = parse(mergeRequestSchema, request.body);
     const project = await store.getProject(request.orbitRun!.projectId, request.orbitUser.id);

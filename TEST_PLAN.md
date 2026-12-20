@@ -340,3 +340,44 @@ Real-artifact evidence:
 - A fresh physical-host execution was not performed. The Compose drill above runs the documented
   operator commands on fresh containers and volumes; `docs/operations-runbook.md` contains the
   full fresh-host procedure.
+
+## Issue #25: hardened production ingress and security test gaps
+
+Scope: the supported HTTPS reverse-proxy profile, Secure cookie/proxy behavior, security headers,
+localhost-safe bind defaults, account-aware brute-force controls, authenticated API/dispatch
+ceilings, dedicated SQL-injection and stored-XSS regressions, dependency re-triage, and the
+extended threat model. Public multi-tenant Internet exposure remains out of scope.
+
+| #   | Type              | Status | Command or artifact                                                  | Reason                                                                                                                                             |
+| --- | ----------------- | ------ | -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Unit tests        | run    | `npm run test:unit`                                                  | Account/address throttle windows, bounded state, production config fail-closed rules and limit validation.                                         |
+| 2   | Component tests   | run    | `npm run test:component`                                             | Existing API membership and run-queue behavior still pass with the new per-user pre-handler.                                                       |
+| 3   | Functional tests  | run    | `npm run test:functional`                                            | Login/session, project sharing and identifier-swap denial still pass.                                                                              |
+| 4   | Contract tests    | run    | `npm run test:contract`                                              | Liveness still needs no database or credentials; DTO/OpenAPI/`fa` contracts unchanged.                                                             |
+| 6   | Regression tests  | run    | `npx vitest run tests/domain/run-policy.spec.ts`                     | Merge remains fail-closed with explicit human approval.                                                                                            |
+| 7   | Smoke tests       | run    | `npm run test:smoke`; `npm run verify:production-smoke`              | Localhost HTTP Compose smoke and the TLS ingress smoke (HSTS, CSP, Secure cookie, no plaintext publication).                                       |
+| 12  | Static analysis   | run    | `npm run typecheck`                                                  | Strict TypeScript over the ingress config, throttle, proxy headers and tests.                                                                      |
+| 13  | Lint / formatting | run    | `npm run lint`; `npm run format:check`                               | 0 errors (3 pre-existing React hook warnings); Prettier clean.                                                                                     |
+| 14  | Coverage tests    | run    | `npm run test:coverage`                                              | 85.96% statements, 90.61% lines; merge-core per-file thresholds still pass.                                                                        |
+| 18  | UI/UX tests       | run    | `npx playwright test tests/ui/security.spec.ts`; `npm run test:a11y` | Stored project/story payloads stay inert on desktop and Pixel 7; axe pages still pass.                                                             |
+| 19  | Penetration tests | run    | `npm run test:security`                                              | Authorization/IDOR, merge authorization, credential boundary, SQL injection, stored XSS, proxy trust and workload ceilings: 6 files / 21 tests.    |
+| 20  | Threat modeling   | run    | `THREAT_MODEL.md`; Design `securityReview`; secret inspection        | T5/T16/T17/T18/T20 updated and T25–T28 added for ingress, proxy spoofing, TLS/header exposure and key handling; RR-1…RR-4 re-triaged, RR-10 added. |
+| 21  | Dependency audit  | run    | `npm run audit`                                                      | No high/critical advisory; non-breaking `qs` update applied; 12 moderate dev-tool advisories remain (`RR-4`).                                      |
+
+Not run for this issue: mutation (unchanged merge core), performance (no request-path change beyond
+bounded counters), and the full login-to-merge browser workflow (the focused browser security and
+a11y suites above were run against the Compose stack).
+
+Real-artifact evidence (Docker 29.1.3, Compose v2.40.3, Node.js v24.23.0):
+
+- `npm run test:unit` passes: 12 files, 81 tests.
+- `npm run test:contract` passes: 5 files, 35 tests.
+- `npm run test:component` passes: 4 files, 31 tests.
+- `npm run test:functional` passes: 3 files, 8 tests.
+- `npm run test:security` passes: 6 files, 21 tests.
+- `npm run test:coverage` passes: 34 files, 205 tests; statements 85.96%, lines 90.61%, branches 76.55%, functions 84%.
+- `npm run test:smoke` passes against the localhost HTTP Compose stack.
+- `npm run verify:production-profile` passes: only `127.0.0.1:8443 -> web:8443` is published; API is production with Secure cookie, one proxy hop and an https origin; TLS files are read-only mounts.
+- `npm run verify:production-smoke` passes: HTTPS readiness 200, HSTS/nosniff/CSP present, session cookie `Secure; HttpOnly; SameSite=Strict`, plain HTTP 8080 unpublished.
+- `npx playwright test tests/ui/security.spec.ts` passes on chromium-desktop and chromium-mobile; `npm run test:a11y` passes 2 tests.
+- `npm run audit` reports no high/critical advisory and 12 moderate dev-tool advisories (`RR-4`).
