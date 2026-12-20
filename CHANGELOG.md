@@ -2,6 +2,20 @@
 
 All notable changes to Orbit are documented here. Entries are generated from conventional commits by `npm run release:prepare`; the release notes are generated from the manifest by `npm run release:manifest`.
 
+## 0.1.0-rc.4 - 2026-12-20
+
+### Features
+
+- **web:** refine the Ant Design UI into an admin dashboard (#40) (be16fe0)
+
+### Bug fixes
+
+- **ops:** make the support volume writable for the ops user (#42) (4a9542e)
+
+### Other
+
+- Improve story scaffold guidance and gate failures (#44) (a3a4410)
+
 ## 0.1.0-rc.3 - 2026-12-20
 
 ### Features
