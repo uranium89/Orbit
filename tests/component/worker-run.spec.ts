@@ -95,6 +95,58 @@ describe('isolated worker vertical slice', () => {
     expect(evidence.run.status).toBe('AWAITING_APPROVAL');
   });
 
+  it('turns an unresolved provider authentication failure into a terminal run instead of retrying it', async () => {
+    const cookie = await stack.sessionFor(adminEmail);
+    const { projectId, storyId } = await createProjectAndStory(stack, cookie);
+    const { run } = await dispatch(projectId, storyId);
+    const directory = await mkdtemp(resolve(tmpdir(), 'orbit-auth-failure-'));
+    const script = resolve(directory, 'auth-failure-agent.mjs');
+    await writeFile(
+      script,
+      `console.log(JSON.stringify({ type: 'message_end', message: { role: 'assistant', stopReason: 'error', errorMessage: '401 invalid api key' } }));\nconsole.log(JSON.stringify({ type: 'agent_settled', aborted: true }));\n`,
+    );
+    const adapter: AgentAdapter = { buildCommand: () => ({ executable: process.execPath, args: [script] }) };
+    try {
+      expect(await runWorkerOnce(stack.app.store, adapter, 'worker-auth-failure', 10_000, 60)).toBe(true);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+
+    const stored = (await stack.app.store.getRun(run.id))!;
+    expect(stored.status).toBe('FAILED');
+    expect(stored.attempt).toBe(1);
+    expect(stored.error).toContain('401 invalid api key');
+    const events = await stack.app.store.listEvents(run.id);
+    expect(events.map((event) => event.type)).toContain('run.failed');
+    expect(events.map((event) => event.type)).not.toContain('run.retry');
+    expect(events.find((event) => event.type === 'run.failed')?.payload).toMatchObject({ category: 'auth', retryable: false });
+  });
+
+  it('keeps a quota failure retryable but bounded by the attempt ceiling', async () => {
+    const cookie = await stack.sessionFor(adminEmail);
+    const { projectId, storyId } = await createProjectAndStory(stack, cookie);
+    const { run } = await dispatch(projectId, storyId);
+    const directory = await mkdtemp(resolve(tmpdir(), 'orbit-quota-failure-'));
+    const script = resolve(directory, 'quota-failure-agent.mjs');
+    await writeFile(script, `console.log(JSON.stringify({ type: 'auto_retry_end', success: false, finalError: '429 rate limit exceeded' }));\n`);
+    const adapter: AgentAdapter = { buildCommand: () => ({ executable: process.execPath, args: [script] }) };
+    try {
+      expect(await runWorkerOnce(stack.app.store, adapter, 'worker-quota-failure', 10_000, 60)).toBe(true);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+
+    const stored = (await stack.app.store.getRun(run.id))!;
+    expect(stored.status).toBe('QUEUED');
+    expect(stored.error).toContain('429 rate limit exceeded');
+    const events = await stack.app.store.listEvents(run.id);
+    expect(events.find((event) => event.type === 'run.retry')?.payload).toMatchObject({ category: 'quota', retryable: true });
+
+    // Consume the retry so the shared stack has no queued run for the next test.
+    expect(await runWorkerOnce(stack.app.store, adapter, 'worker-quota-failure-2', 10_000, 60)).toBe(true);
+    expect((await stack.app.store.getRun(run.id))!.status).toBe('FAILED');
+  });
+
   it('fails the execution path instead of advancing run state when agent output is malformed', async () => {
     const cookie = await stack.sessionFor(adminEmail);
     const { projectId, storyId } = await createProjectAndStory(stack, cookie);

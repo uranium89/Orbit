@@ -56,23 +56,33 @@ For the complete fresh-host procedure (supported host, credentials, smoke, brows
 
 Compose reads `.env` automatically. Missing required values fail interpolation before containers start; invalid API/worker values fail process startup with the environment variable name and validation reason. Secret values are not included in validation errors.
 
-| Variable                   | Required | Default             | Constraint                                                            |
-| -------------------------- | -------- | ------------------- | --------------------------------------------------------------------- |
-| `POSTGRES_USER`            | no       | `orbit`             | PostgreSQL role name                                                  |
-| `POSTGRES_PASSWORD`        | yes      | none                | At least 12 characters; URL-safe for Compose                          |
-| `POSTGRES_DB`              | no       | `orbit`             | PostgreSQL database name                                              |
-| `ORBIT_ADMIN_EMAIL`        | no       | `admin@example.com` | Valid email                                                           |
-| `ORBIT_ADMIN_PASSWORD`     | yes      | none                | 12–1024 characters                                                    |
-| `ORBIT_SESSION_SECRET`     | yes      | none                | 32–1024 characters                                                    |
-| `ORBIT_HTTP_PORT`          | no       | `8080`              | Host port for web                                                     |
-| `ORBIT_AGENT_MODE`         | no       | `fake`              | Existing adapter selector; agent execution is outside this foundation |
-| `ORBIT_POLL_INTERVAL_MS`   | no       | `250`               | Worker queue poll interval, 50–60000 ms                               |
-| `ORBIT_RUN_TIMEOUT_MS`     | no       | `120000`            | Worker agent timeout, 1000–600000 ms                                  |
-| `ORBIT_LEASE_SECONDS`      | no       | `120`               | Worker run lease duration (heartbeat renews it), 5–3600 s             |
-| `ORBIT_WORKER_HEALTH_PORT` | no       | `3001`              | Internal worker health port                                           |
-| `ORBIT_BIND_HOST`          | no       | `0.0.0.0`           | API bind address; the desktop app sets `127.0.0.1`                    |
-| `ORBIT_WORKER_BIND_HOST`   | no       | `0.0.0.0`           | Worker health bind address; the desktop app sets `127.0.0.1`          |
-| `COOKIE_SECURE`            | no       | `false`             | Set to `true` only when serving over HTTPS                            |
+| Variable                      | Required | Default             | Constraint                                                       |
+| ----------------------------- | -------- | ------------------- | ---------------------------------------------------------------- |
+| `POSTGRES_USER`               | no       | `orbit`             | PostgreSQL role name                                             |
+| `POSTGRES_PASSWORD`           | yes      | none                | At least 12 characters; URL-safe for Compose                     |
+| `POSTGRES_DB`                 | no       | `orbit`             | PostgreSQL database name                                         |
+| `ORBIT_ADMIN_EMAIL`           | no       | `admin@example.com` | Valid email                                                      |
+| `ORBIT_ADMIN_PASSWORD`        | yes      | none                | 12–1024 characters                                               |
+| `ORBIT_SESSION_SECRET`        | yes      | none                | 32–1024 characters                                               |
+| `ORBIT_HTTP_PORT`             | no       | `8080`              | Host port for web                                                |
+| `ORBIT_AGENT_MODE`            | no       | `fake`              | `fake` (no model) or `fa` (real agent)                           |
+| `ORBIT_FA_MODEL`              | fa only  | none                | Model id for `fa --model`; required in `fa` mode                 |
+| `ORBIT_FA_PROVIDER`           | no       | none                | Provider id for `fa --provider`                                  |
+| `ORBIT_FA_CREDENTIAL_ENV`     | fa only  | none                | Comma-separated credential variable NAMES forwarded only to `fa` |
+| `ORBIT_FA_OUTPUT_MODE`        | no       | `json`              | `json` (prompt argv) or `rpc` (prompt on stdin)                  |
+| `ORBIT_FA_ALLOW_AMBIENT_AUTH` | no       | `false`             | `true` only for a provider that needs no credentials             |
+| `ORBIT_POLL_INTERVAL_MS`      | no       | `250`               | Worker queue poll interval, 50–60000 ms                          |
+| `ORBIT_RUN_TIMEOUT_MS`        | no       | `120000`            | Worker agent timeout, 1000–600000 ms                             |
+| `ORBIT_LEASE_SECONDS`         | no       | `120`               | Worker run lease duration (heartbeat renews it), 5–3600 s        |
+| `ORBIT_WORKER_HEALTH_PORT`    | no       | `3001`              | Internal worker health port                                      |
+| `ORBIT_BIND_HOST`             | no       | `0.0.0.0`           | API bind address; the desktop app sets `127.0.0.1`               |
+| `ORBIT_WORKER_BIND_HOST`      | no       | `0.0.0.0`           | Worker health bind address; the desktop app sets `127.0.0.1`     |
+| `COOKIE_SECURE`               | no       | `false`             | Set to `true` only when serving over HTTPS                       |
+
+Real-agent runs also accept bounded resource limits (`ORBIT_AGENT_MAX_RECORDS`,
+`ORBIT_AGENT_MAX_RECORD_BYTES`, `ORBIT_AGENT_MAX_LINE_BYTES`, `ORBIT_AGENT_MAX_FILE_BYTES`,
+`ORBIT_AGENT_MAX_OPEN_FILES`). The credential setup, defaults and release-blocker status are in the
+[`docs/release-runbook.md`](./docs/release-runbook.md#real-fa-agent-separate-and-credentialed).
 
 The Compose file constructs internal `DATABASE_URL` values. API listens internally on port `3000`; worker health listens internally on `3001`. Only web is published to the host, on `127.0.0.1` by default. For smoke against a different address, set `ORBIT_BASE_URL`; set `ORBIT_HTTP_PORT` in the shell as well when using a non-default published port.
 
@@ -106,11 +116,11 @@ Dispatch is idempotent per `(project, Idempotency-Key)`: concurrent duplicates b
 
 ## Agent execution and event streaming
 
-The worker leases a run, clones the project into a fresh temporary workspace, and executes the selected adapter there. The deterministic fake agent is the default and reproduces the whole vertical slice without a model call; the `fa` adapter builds the real `fa --mode json|rpc --print --no-session <prompt>` invocation.
+The worker leases a run, clones the project into a fresh temporary workspace, and executes the selected adapter there. The deterministic fake agent is the default and reproduces the whole vertical slice without a model call; the `fa` adapter runs the real CLI as `fa --mode json --print --no-session [--provider … --model …] <prompt>` (or `--mode rpc` with the prompt sent as an RPC command on stdin).
 
-Agent and gate processes do not inherit the worker environment. Only `PATH`, locale, timezone and terminal variables are forwarded; `HOME`, `TMPDIR` and XDG directories are created inside the workspace, and database URLs, Docker endpoints, proxies and tokens are absent. The workspace path is checked for traversal and symlink escapes, `prlimit` applies CPU, file-size, open-file and core limits, and the timeout kills the whole process group.
+Agent and gate processes do not inherit the worker environment. Only `PATH`, locale, timezone and terminal variables are forwarded; `HOME`, `TMPDIR` and XDG directories are created inside the workspace, and database URLs, Docker endpoints, proxies and tokens are absent. In real-agent mode the provider credentials explicitly named in `ORBIT_FA_CREDENTIAL_ENV` are added to the `fa` child only; quality gates and every other child never receive them. Credentials are environment values, never argv, and are redacted before persistence. The workspace path is checked for traversal and symlink escapes, `prlimit` applies configurable CPU, file-size, open-file and core limits, and the timeout kills the whole process group.
 
-Agent stdout is parsed as untrusted JSONL. Partial lines are buffered, malformed or schema-invalid lines are reported and skipped, oversized lines are discarded and resynchronized at the next newline, and a terminal `done` record closes the stream so late records cannot be mistaken for new work. Stream errors are bounded, record types are sanitized before becoming event names, and payloads are size-bounded and redacted before persistence. `GET /api/runs/{runId}/events` returns ordered events and the SSE variant supports `Last-Event-ID` replay, keepalives, and reconnect after a stream error.
+Agent stdout is parsed as untrusted JSONL. Partial lines are buffered, malformed or schema-invalid lines are reported and skipped, oversized lines are discarded and resynchronized at the next newline, and the adapter's terminal record (`done` for the fake agent, `agent_settled` for `fa`) closes the stream so late records cannot be mistaken for new work. Stream errors are bounded, record types are sanitized before becoming event names, and payloads are size-bounded and redacted before persistence. Provider failures that survive `fa`'s own retries are extracted from the stream; authentication/configuration failures end the run as `FAILED`, while quota/provider/timeout failures use the bounded retry ceiling. `GET /api/runs/{runId}/events` returns ordered events and the SSE variant supports `Last-Event-ID` replay, keepalives, and reconnect after a stream error.
 
 ## Migrations
 

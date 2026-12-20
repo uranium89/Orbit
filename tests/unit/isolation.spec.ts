@@ -53,6 +53,21 @@ describe('agent environment isolation', () => {
     ).toBe(true);
   });
 
+  it('forwards only explicitly named provider credentials to the agent child', async () => {
+    const directory = await workspace();
+    const base = {
+      PATH: '/usr/local/bin:/usr/bin',
+      FPT_API_KEY: 'placeholder-fpt',
+      OPENAI_API_KEY: 'placeholder-openai',
+      DATABASE_URL: 'postgresql://orbit:super-secret@db:5432/orbit',
+    };
+    const environment = buildAgentEnvironment({ base, workspace: directory, extraAllowlist: ['FPT_API_KEY'] });
+
+    expect(environment.FPT_API_KEY).toBe('placeholder-fpt');
+    expect(environment.OPENAI_API_KEY).toBeUndefined();
+    expect(environment.DATABASE_URL).toBeUndefined();
+  });
+
   it('confines the workspace to the allowed root and rejects traversal or symlink escapes', async () => {
     const root = await workspace();
     const inside = resolve(root, 'run');

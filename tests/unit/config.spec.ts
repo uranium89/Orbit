@@ -30,6 +30,34 @@ describe('fail-closed environment configuration', () => {
 
   it('applies documented local defaults', () => {
     expect(loadConfig(apiEnvironment)).toMatchObject({ port: 3000, agentMode: 'fake', cookieSecure: false });
-    expect(loadWorkerConfig(workerEnvironment)).toMatchObject({ healthPort: 3001, agentMode: 'fake' });
+    expect(loadWorkerConfig(workerEnvironment)).toMatchObject({ healthPort: 3001, agentMode: 'fake', agentOutputMode: 'json', faCredentialEnv: [] });
+  });
+
+  it('requires a model and an explicit credential source for real fa runs', () => {
+    const faEnvironment = {
+      ...workerEnvironment,
+      ORBIT_AGENT_MODE: 'fa',
+      ORBIT_FA_PROVIDER: 'fpt',
+      ORBIT_FA_MODEL: 'fpt/model-id',
+      ORBIT_FA_CREDENTIAL_ENV: 'FPT_API_KEY',
+      FPT_API_KEY: 'placeholder-credential',
+    };
+    expect(loadWorkerConfig(faEnvironment)).toMatchObject({
+      agentMode: 'fa',
+      agentOutputMode: 'json',
+      faProvider: 'fpt',
+      faModel: 'fpt/model-id',
+      faCredentialEnv: ['FPT_API_KEY'],
+    });
+    expect(() => loadWorkerConfig({ ...faEnvironment, ORBIT_FA_MODEL: undefined })).toThrow(/ORBIT_FA_MODEL/);
+    expect(() => loadWorkerConfig({ ...faEnvironment, FPT_API_KEY: undefined })).toThrow(/FPT_API_KEY/);
+    expect(() => loadWorkerConfig({ ...faEnvironment, ORBIT_FA_CREDENTIAL_ENV: undefined })).toThrow(/ORBIT_FA_CREDENTIAL_ENV/);
+    expect(() => loadWorkerConfig({ ...faEnvironment, ORBIT_FA_CREDENTIAL_ENV: 'DATABASE_URL' })).toThrow(/reserved/);
+    expect(() => loadWorkerConfig({ ...faEnvironment, ORBIT_FA_OUTPUT_MODE: 'text' })).toThrow(/ORBIT_FA_OUTPUT_MODE/);
+    expect(() => loadWorkerConfig({ ...faEnvironment, ORBIT_AGENT_MAX_RECORDS: '0' })).toThrow(/ORBIT_AGENT_MAX_RECORDS/);
+    expect(loadWorkerConfig({ ...faEnvironment, ORBIT_FA_CREDENTIAL_ENV: undefined, ORBIT_FA_ALLOW_AMBIENT_AUTH: 'true' })).toMatchObject({
+      faAllowAmbientAuth: true,
+      faCredentialEnv: [],
+    });
   });
 });

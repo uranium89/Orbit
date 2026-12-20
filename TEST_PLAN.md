@@ -248,3 +248,53 @@ Real-artifact evidence:
 - `npm run test:desktop:bundled` passes against the esbuild backend bundles used by the package.
 - `npm run build -w @orbit/desktop` produces `dist/main.cjs`, `dist/preload.cjs`, `dist/backend/{api,worker,migrate}.mjs` and `dist/migrations/`.
 - Packaged Electron run under xvfb is not automated in this checkout: the Electron npm binary download is an install script and this environment's npm policy blocks install scripts. The non-blocking CI `desktop` job runs `electron-builder --linux dir` where the binary is available.
+
+## Issue #23: production-ready real `fa` agent runs
+
+Scope: reconcile the real `fa` adapter with the live-model runbook. Provider credentials are forwarded only by explicit name to the `fa` child, model/provider/output mode and resource limits are configurable with safe defaults, `json`/`rpc` match the installed CLI, and provider/auth/quota failures converge on observable terminal runs. The fake agent and unauthenticated CI need no provider credentials. No paid model call is made by these checks.
+
+| #   | Type                 | Status | Command or artifact                                           | Reason                                                                                                                                                                                             |
+| --- | -------------------- | ------ | ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Unit tests           | run    | `npm run test:unit`                                           | Credential allowlist, reserved credential names, fa-mode configuration, limit validation, failure classification and provider-record extraction.                                                   |
+| 2   | Component tests      | run    | `npm run test:component`                                      | Real PostgreSQL: an unresolved auth failure ends the run as `FAILED` without retry; a quota failure retries and then reaches the attempt ceiling.                                                  |
+| 3   | Functional tests     | run    | `npm run test:functional`                                     | Existing approval/merge and project behavior is unaffected by the worker changes.                                                                                                                  |
+| 4   | Contract tests       | run    | `npm run test:contract`                                       | Installed `fa` version/help plus `json` and `rpc` output modes without a model call; adapter argv/stdin, credential boundary, preflight-before-spawn, malformed/post-terminal records and rlimits. |
+| 5   | Acceptance tests     | skip   | `npm run test:acceptance`                                     | The live acceptance smoke needs provider credentials and an approved paid call; it is a release blocker (`RR-7`), not part of this run.                                                            |
+| 6   | Regression tests     | run    | `npx vitest run tests/domain/run-policy.spec.ts`              | Merge remains fail closed with explicit human approval.                                                                                                                                            |
+| 7   | Smoke tests          | skip   | `npm run test:smoke`                                          | No Compose service, port or health-check behavior changed; the worker environment is declarative only.                                                                                             |
+| 8   | Fuzz tests           | run    | `npm run test:fuzz`                                           | The untrusted JSONL parser is unchanged but still guards the new terminal handling.                                                                                                                |
+| 9   | Property-based tests | run    | `npm run test:property`                                       | Redaction and run-state properties still hold.                                                                                                                                                     |
+| 10  | Mutation tests       | run    | `npm run test:mutation`                                       | The merge core is unchanged and stays above its break threshold.                                                                                                                                   |
+| 11  | Formal verification  | skip   | `npm run test:property`                                       | No TLA/TLC tooling; run-state pairs remain exhaustively property-checked.                                                                                                                          |
+| 12  | Static analysis      | run    | `npm run typecheck`                                           | Strict TypeScript across the new config, adapter, worker and tests.                                                                                                                                |
+| 13  | Lint tests           | run    | `npm run lint`; `npm run format:check`                        | ESLint and Prettier over the changed sources and documentation.                                                                                                                                    |
+| 14  | Coverage tests       | run    | `npm run test:coverage`                                       | New failure/credential branches are covered by the server-side suites.                                                                                                                             |
+| 15  | Performance tests    | skip   | `npm run test:performance`                                    | No read-path or deployment change; limits are configuration only.                                                                                                                                  |
+| 16  | Benchmark tests      | skip   | none                                                          | No benchmark baseline exists.                                                                                                                                                                      |
+| 17  | Usability tests      | skip   | none                                                          | No user workflow changed.                                                                                                                                                                          |
+| 18  | UI/UX tests          | skip   | none                                                          | No renderer change; credentials are explicitly kept out of the renderer.                                                                                                                           |
+| 19  | Penetration tests    | run    | `npm run test:security`                                       | Credential values reach the `fa` child only, never gate children or event payloads; existing authorization matrix still passes.                                                                    |
+| 20  | Threat modeling      | run    | `THREAT_MODEL.md`; Design `securityReview`; secret inspection | T8/T10 updated and T21 added for provider-failure convergence; `RR-7` records the live-run release blocker.                                                                                        |
+| 21  | Dependency audit     | run    | `npm run audit`                                               | No new dependency was added; the high-severity gate still passes.                                                                                                                                  |
+
+Intentionally skipped types and their replacement evidence:
+
+- **Live acceptance (#5)**: requires provider credentials and explicit approval for a paid call. Until a separately recorded credentialed run exists, live `fa` success remains `RR-7`.
+- **Smoke/performance/UI (#7, #15, #18)**: this change adds worker configuration and protocol handling only; no Compose topology, read path or renderer changed. Contract tests still execute the installed CLI's output modes without a model call.
+
+Contract-first check: `npx vitest run tests/domain/agent-failure.spec.ts` failed before implementation (`8 failed`: `classifyAgentFailure` and `providerFailureFromRecords` were not exported by `@orbit/core`).
+
+Real-artifact evidence (installed `fa` 0.4.0, no live model call, no provider credential used):
+
+- `npm run typecheck` passes.
+- `npm run lint` passes with 0 errors (3 pre-existing web warnings); `npm run format:check` passes.
+- `npm run test:unit` passes: 10 files, 71 tests in 5.06 s (documented limit 10 s).
+- `npm run test:contract` passes: 5 files, 35 tests, including the installed `fa` version, `json` empty-prompt session header and `rpc` EOF records, plus adapter argv/stdin, credential boundary, preflight-before-spawn, malformed/post-terminal and rlimit cases.
+- `npm run test:component` passes against a real PostgreSQL testcontainer: 3 files, 24 tests (auth failure terminal at attempt 1; quota failure retried then terminal at the ceiling).
+- `npm run test:functional` passes: 3 files, 8 tests.
+- `npm run test:security` passes: 3 files, 11 tests (including the new credential-boundary/redaction test).
+- `npm run test:fuzz` passes: 3 files, 6 tests. `npm run test:property` passes: 3 files, 13 tests.
+- `npm run test:coverage` passes: 28 files, 178 tests; statements 87.85%, lines 91.6%, branches 78.11%, functions 89.09%.
+- `npm run test:mutation` passes: 99.15% (116 killed, 1 survived) against the 80% break threshold.
+- `npm run audit` reports no high/critical advisory; 14 moderate advisories remain (`RR-4`).
+- Live acceptance smoke: not run. It needs provider credentials and an approved paid call, so live `fa` success remains the release blocker `RR-7`.

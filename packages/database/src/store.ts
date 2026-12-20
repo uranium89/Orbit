@@ -342,13 +342,17 @@ export class OrbitStore {
     });
   }
 
-  /** Applies the retry ceiling: below maxAttempts the run is re-queued, otherwise it becomes terminal FAILED. */
-  async retryRun(runId: string, workerId: string, error: string): Promise<'QUEUED' | 'FAILED'> {
+  /**
+   * Applies the retry ceiling: below maxAttempts the run is re-queued, otherwise
+   * it becomes terminal FAILED. A non-retryable failure (authentication or
+   * configuration) is terminal immediately instead of burning attempts.
+   */
+  async retryRun(runId: string, workerId: string, error: string, options: { retryable?: boolean } = {}): Promise<'QUEUED' | 'FAILED'> {
     return this.transaction(async (client) => {
       const current = await client.query('SELECT * FROM runs WHERE id = $1 AND lease_owner = $2 FOR UPDATE', [runId, workerId]);
       if (!current.rows[0]) throw new Error('RUN_LEASE_LOST');
       const run = runDto(current.rows[0]);
-      const next = retryDecision(run.attempt, run.maxAttempts);
+      const next = options.retryable === false ? 'FAILED' : retryDecision(run.attempt, run.maxAttempts);
       assertTransition(run.status, next);
       const updated = await client.query(
         `UPDATE runs SET status = $3, error = $4, lease_owner = NULL, lease_until = NULL, updated_at = now()
@@ -363,7 +367,7 @@ export class OrbitStore {
         cause: next === 'QUEUED' ? 'retry.scheduled' : 'attempts.exhausted',
         actor: { type: 'worker', id: workerId },
         attempt: run.attempt,
-        detail: { error: error.slice(0, 500) },
+        detail: { error: error.slice(0, 500), retryable: options.retryable ?? true },
       });
       return next;
     });

@@ -10,7 +10,15 @@ const config = loadWorkerConfig();
 const store = new OrbitStore(config.databaseUrl);
 const workerId = `${hostname()}-${process.pid}`;
 await store.migrate();
-const adapter = createAgentAdapter(config.agentMode);
+const adapter = createAgentAdapter(config.agentMode, {
+  executable: config.faExecutable,
+  outputMode: config.agentOutputMode,
+  ...(config.faProvider ? { provider: config.faProvider } : {}),
+  ...(config.faModel ? { model: config.faModel } : {}),
+  credentialEnv: config.faCredentialEnv,
+  allowAmbientAuth: config.faAllowAmbientAuth,
+});
+adapter.preflight?.();
 const healthServer = createServer(async (request, response) => {
   const path = new URL(request.url ?? '/', 'http://localhost').pathname;
   if (request.method !== 'GET' || !['/health/live', '/health/ready'].includes(path)) {
@@ -56,7 +64,13 @@ while (running) {
       const reaped = await store.reapExpiredRuns();
       for (const transition of reaped) console.log(JSON.stringify({ level: 'warn', message: 'Reaped expired run lease', ...transition }));
     }
-    const claimed = await runWorkerOnce(store, adapter, workerId, config.runTimeoutMs, config.leaseSeconds);
+    const claimed = await runWorkerOnce(store, adapter, workerId, config.runTimeoutMs, config.leaseSeconds, {
+      maxRecords: config.agentMaxRecords,
+      maxRecordBytes: config.agentMaxRecordBytes,
+      maxLineBytes: config.agentMaxLineBytes,
+      maxFileBytes: config.agentMaxFileBytes,
+      maxOpenFiles: config.agentMaxOpenFiles,
+    });
     if (!claimed) await new Promise((resolve) => setTimeout(resolve, config.pollIntervalMs));
   } catch (error) {
     console.error(JSON.stringify({ level: 'error', message: error instanceof Error ? error.message : 'Worker iteration failed' }));

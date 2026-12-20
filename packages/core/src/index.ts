@@ -1,3 +1,4 @@
+export * from './agent-failure.ts';
 export * from './jsonl.ts';
 export * from './redaction.ts';
 export * from './review.ts';
