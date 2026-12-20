@@ -359,14 +359,20 @@ extended threat model. Public multi-tenant Internet exposure remains out of scop
 | 12  | Static analysis   | run    | `npm run typecheck`                                                  | Strict TypeScript over the ingress config, throttle, proxy headers and tests.                                                                      |
 | 13  | Lint / formatting | run    | `npm run lint`; `npm run format:check`                               | 0 errors (3 pre-existing React hook warnings); Prettier clean.                                                                                     |
 | 14  | Coverage tests    | run    | `npm run test:coverage`                                              | 85.96% statements, 90.61% lines; merge-core per-file thresholds still pass.                                                                        |
-| 18  | UI/UX tests       | run    | `npx playwright test tests/ui/security.spec.ts`; `npm run test:a11y` | Stored project/story payloads stay inert on desktop and Pixel 7; axe pages still pass.                                                             |
+| 15  | Performance tests | run    | `npm run test:performance`                                           | 30-user read-only scenario (30 connections, 10 s per endpoint, 3 s warm-up): p95 < 300 ms and error rate < 1%.                                     |
+| 18  | UI/UX tests       | run    | `npx playwright test tests/ui/security.spec.ts`; `npm run test:a11y` | Stored project/story payloads stay inert on desktop and Pixel 7; axe pages still pass (full `npm run test:ui` workflow also run).                  |
 | 19  | Penetration tests | run    | `npm run test:security`                                              | Authorization/IDOR, merge authorization, credential boundary, SQL injection, stored XSS, proxy trust and workload ceilings: 6 files / 21 tests.    |
 | 20  | Threat modeling   | run    | `THREAT_MODEL.md`; Design `securityReview`; secret inspection        | T5/T16/T17/T18/T20 updated and T25–T28 added for ingress, proxy spoofing, TLS/header exposure and key handling; RR-1…RR-4 re-triaged, RR-10 added. |
 | 21  | Dependency audit  | run    | `npm run audit`                                                      | No high/critical advisory; non-breaking `qs` update applied; 12 moderate dev-tool advisories remain (`RR-4`).                                      |
 
-Not run for this issue: mutation (unchanged merge core), performance (no request-path change beyond
-bounded counters), and the full login-to-merge browser workflow (the focused browser security and
-a11y suites above were run against the Compose stack).
+Not run for this issue: mutation (unchanged merge core).
+
+The first CI run of this branch failed the deployment job's performance gate: the per-user
+`ORBIT_AUTHENTICATED_RATE_LIMIT_MAX=600` bucket counted safe `GET` requests, so the 30-user read-only
+scenario received `429` on 100% of `/api/auth/me` and `/api/projects` requests (45.69% overall error
+rate). The bucket now counts only state-changing requests; run dispatch keeps its own stricter
+bucket and login keeps the account/address throttle. Reads stay authenticated and authorized and are
+bounded by server/pool capacity (see `THREAT_MODEL.md` T20 and `README.md`).
 
 Real-artifact evidence (Docker 29.1.3, Compose v2.40.3, Node.js v24.23.0):
 
@@ -380,4 +386,6 @@ Real-artifact evidence (Docker 29.1.3, Compose v2.40.3, Node.js v24.23.0):
 - `npm run verify:production-profile` passes: only `127.0.0.1:8443 -> web:8443` is published; API is production with Secure cookie, one proxy hop and an https origin; TLS files are read-only mounts.
 - `npm run verify:production-smoke` passes: HTTPS readiness 200, HSTS/nosniff/CSP present, session cookie `Secure; HttpOnly; SameSite=Strict`, plain HTTP 8080 unpublished.
 - `npx playwright test tests/ui/security.spec.ts` passes on chromium-desktop and chromium-mobile; `npm run test:a11y` passes 2 tests.
+- `npm run test:performance` passes after the cost-class fix: p95 upper bound 107 ms (p97.5 proxy, limit 300 ms), error rate 0.00% (limit 1%), 2108.4 req/s; the same scenario failed before the fix with a 56.78% error rate (every `/api/auth/me` and `/api/projects` request was `429`).
+- `npm run test:ui` passes 6 tests (workflow, security, a11y on desktop and mobile); `npm run test:smoke`, `npm run test:acceptance` and `npm run verify:release` also pass against the same Compose stack.
 - `npm run audit` reports no high/critical advisory and 12 moderate dev-tool advisories (`RR-4`).

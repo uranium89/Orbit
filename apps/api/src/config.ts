@@ -21,7 +21,9 @@ const configSchema = z
     trustProxy: z.boolean().default(false),
     publicOrigin: z.string().url().optional(),
     // Account-aware brute-force controls (per hashed account and per client
-    // address) and authenticated workload ceilings.
+    // address) and authenticated workload ceilings: mutations are bounded per
+    // user, run dispatch has its own stricter per-user bucket, and safe
+    // read-only requests are not count-limited (see app.ts cost classes).
     loginAccountMaxFailures: z.number().int().min(1).max(1_000).default(5),
     loginAccountWindowSeconds: z.number().int().min(1).max(86_400).default(900),
     loginAddressMaxFailures: z.number().int().min(1).max(10_000).default(20),

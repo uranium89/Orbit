@@ -11,6 +11,10 @@ import { adminCredentials, orbitBaseUrl } from './env.mjs';
  * Gate: p95 latency < 300 ms and error rate < 1%. autocannon exposes the
  * p97.5 percentile, not p95, and p97.5 >= p95, so gating on p97.5 is a
  * conservative proof that p95 stays under the limit.
+ *
+ * Authenticated reads are not count-limited per user (see the cost classes in
+ * apps/api/src/app.ts); mutations, run dispatch and login are. A 429 here means
+ * the read path regressed into a count-limited bucket, not that the load is abusive.
  */
 const baseUrl = orbitBaseUrl();
 const connections = Number(process.env.ORBIT_PERF_CONNECTIONS ?? 30);

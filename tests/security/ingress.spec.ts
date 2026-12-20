@@ -137,12 +137,21 @@ describe('HTTPS ingress, proxy and workload boundaries', () => {
     });
   });
 
-  it('bounds authenticated API reads and agent dispatches per user', async () => {
+  it('bounds authenticated mutations and agent dispatches per user, but not read-only load', async () => {
     const cookie = await stack.sessionFor(adminEmail);
     await withApp({ ...stack.config, authenticatedRateLimitMax: 2 }, async (app) => {
-      expect((await app.inject({ method: 'GET', url: '/api/projects', cookies: { orbit_session: cookie } })).statusCode).toBe(200);
-      expect((await app.inject({ method: 'GET', url: '/api/projects', cookies: { orbit_session: cookie } })).statusCode).toBe(200);
-      expect((await app.inject({ method: 'GET', url: '/api/projects', cookies: { orbit_session: cookie } })).statusCode).toBe(429);
+      let created = 0;
+      const createProject = () =>
+        app.inject({ method: 'POST', url: '/api/projects', cookies: { orbit_session: cookie }, payload: { name: `Mutation ceiling ${(created += 1)}` } });
+      expect((await createProject()).statusCode).toBe(201);
+      expect((await createProject()).statusCode).toBe(201);
+      expect((await createProject()).statusCode).toBe(429);
+
+      // Read-only requests are a different cost class: the documented 30-user
+      // read-only scenario depends on GETs not consuming the mutation quota.
+      for (let attempt = 0; attempt < 10; attempt += 1) {
+        expect((await app.inject({ method: 'GET', url: '/api/projects', cookies: { orbit_session: cookie } })).statusCode).toBe(200);
+      }
     });
 
     const { storyId } = await createProjectAndStory(stack, cookie);

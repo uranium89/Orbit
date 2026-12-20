@@ -1,7 +1,7 @@
 import cookie from '@fastify/cookie';
 import rateLimit from '@fastify/rate-limit';
 import { randomUUID } from 'node:crypto';
-import Fastify, { type FastifyInstance } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import {
   approvalRequestSchema,
   idempotencyKeySchema,
@@ -70,7 +70,7 @@ export async function createApp(options: { config: AppConfig; logger: boolean; l
     addressWindowMs: options.config.loginAddressWindowSeconds * 1000,
   });
 
-  // Authenticated workloads are bounded per user, not per address, so shared
+  // State-changing workloads are bounded per user, not per address, so shared
   // NATs do not throttle each other and one account cannot monopolize the API.
   const authenticatedRateLimit = app.rateLimit({
     max: options.config.authenticatedRateLimitMax,
@@ -78,9 +78,24 @@ export async function createApp(options: { config: AppConfig; logger: boolean; l
     keyGenerator: (request) => request.orbitUser?.id ?? request.ip,
     groupId: 'authenticated-api',
   });
+  // Cost classes: count limits protect state changes and agent work, not cheap
+  // reads. A read-only dashboard legitimately drives many concurrent GETs (the
+  // documented 30-user scenario reaches thousands of requests per second on one
+  // identity), and a request count cannot tell that apart from abuse: any finite
+  // per-user read quota either throttles normal use or is meaningless. Reads stay
+  // authenticated and authorized on every route, and are bounded by the HTTP
+  // server and database pool capacity rather than by a per-user quota. Mutations
+  // share the per-user bucket above; run dispatch has a stricter bucket of its
+  // own (route config below); login keeps the account/address throttle.
   // Pre-handler order matters: authenticate first, then apply the per-user
   // bucket, then resolve the resource. Route tables below share this prefix.
-  const authenticatedPreHandler = [authenticate, authenticatedRateLimit];
+  const authenticatedPreHandler = [
+    authenticate,
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      if (request.method === 'GET' || request.method === 'HEAD') return;
+      return authenticatedRateLimit.call(app, request, reply);
+    },
+  ];
 
   app.addHook('onSend', async (_request, reply, payload) => {
     reply.header('x-content-type-options', 'nosniff');
