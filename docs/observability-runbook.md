@@ -43,6 +43,11 @@ docker compose --profile ops run --rm ops npm run ops:alerts
 docker compose --profile ops run --rm ops npm run ops:support-bundle
 ```
 
+On a fresh install the `support` volume can be owned by root while the ops service runs as the
+unprivileged `node` user, so `ops:support-bundle` fails with `EACCES`. Fix the ownership once
+(`docker compose --profile ops run --rm --user root ops chown -R node:node /data/support`) or run
+the bundle command with `--user root`. This is the F1 finding of the issue #29 rehearsal.
+
 On a host-managed deployment, set `DATABASE_URL` and optionally `ORBIT_REPOSITORY_ROOT`,
 `ORBIT_BACKUP_ROOT`, `ORBIT_SUPPORT_DIR` and `ORBIT_DISK_PATHS`, then use the same npm scripts.
 
