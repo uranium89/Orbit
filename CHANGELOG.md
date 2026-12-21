@@ -2,6 +2,16 @@
 
 All notable changes to Orbit are documented here. Entries are generated from conventional commits by `npm run release:prepare`; the release notes are generated from the manifest by `npm run release:manifest`.
 
+## 0.1.0-rc.6 - 2026-12-21
+
+### Features
+
+- **web:** replace the Ant Design UI with Tailwind v4 and shadcn/ui (#56) (024b894)
+
+### Bug fixes
+
+- **web:** keep untrusted text inside the mobile viewport (#56) (af5f7c5)
+
 ## 0.1.0-rc.5 - 2026-12-20
 
 ### Features
