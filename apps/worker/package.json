@@ -1,6 +1,6 @@
 {
   "name": "@orbit/worker",
-  "version": "0.1.0-rc.5",
+  "version": "0.1.0-rc.6",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,9 +8,9 @@
     "start": "node src/server.ts"
   },
   "dependencies": {
-    "@orbit/contracts": "0.1.0-rc.5",
-    "@orbit/core": "0.1.0-rc.5",
-    "@orbit/database": "0.1.0-rc.5",
+    "@orbit/contracts": "0.1.0-rc.6",
+    "@orbit/core": "0.1.0-rc.6",
+    "@orbit/database": "0.1.0-rc.6",
     "pg": "^8.16.3",
     "yaml": "^2.8.2",
     "zod": "^4.3.6"
