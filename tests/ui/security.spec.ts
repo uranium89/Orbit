@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { createProject, createStory, login, uniqueName } from './flow';
+import { createProject, createStory, expectNoHorizontalOverflow, login, uniqueName } from './flow';
 
 /**
  * Stored-XSS browser regression: hostile project/story text is persisted through
@@ -18,7 +18,11 @@ test('stored project and story content renders as inert text', async ({ page }) 
   const storyCriteria = `Stored payload ${payload('svg')} must stay text.`;
 
   await createProject(page, projectName);
+  // Hostile text is arbitrary length: it must stay inside the layout instead of
+  // widening the viewport, which would also break pointer targeting.
+  await expectNoHorizontalOverflow(page);
   await createStory(page, { title: storyTitle, description: storyDescription, criteria: storyCriteria });
+  await expectNoHorizontalOverflow(page);
 
   await expect(page.getByRole('heading', { name: projectName, level: 1 })).toBeVisible();
   await expect(page.getByRole('heading', { name: storyTitle, level: 3 })).toBeVisible();

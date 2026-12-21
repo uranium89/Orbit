@@ -90,6 +90,9 @@ export async function waitForApproval(page: Page): Promise<void> {
 }
 
 export async function expectNoHorizontalOverflow(page: Page): Promise<void> {
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  // Compare against the layout viewport (clientWidth): on a mobile emulation
+  // window.innerWidth grows with the overflowing content, so it would hide the
+  // very overflow this check exists to catch.
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow, 'page should not scroll horizontally').toBeLessThanOrEqual(1);
 }

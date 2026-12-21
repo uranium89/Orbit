@@ -146,19 +146,19 @@ export function ProjectPage({ projectId }: { projectId: string }) {
             <h2 className="text-base font-semibold">Project overview</h2>
           </CardTitle>
         </CardHeader>
-        <CardContent className="grid gap-4 pt-4 sm:grid-cols-3">
-          <div>
+        <CardContent className="grid grid-cols-1 gap-4 pt-4 sm:grid-cols-3">
+          <div className="min-w-0">
             <div className="text-xs text-muted-foreground">Repository</div>
             <div className="mt-1 truncate text-sm font-medium">{project?.name ?? 'Loading…'}</div>
           </div>
-          <div>
+          <div className="min-w-0">
             <div className="text-xs text-muted-foreground">Default branch</div>
             <div className="mt-1 flex items-center gap-1.5 text-sm font-medium">
               <GitBranch aria-hidden className="size-3.5 text-muted-foreground" />
               <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">{project?.defaultBranch ?? '…'}</code>
             </div>
           </div>
-          <div>
+          <div className="min-w-0">
             <div className="text-xs text-muted-foreground">Created</div>
             <div className="mt-1 text-sm font-medium">{project ? formatDate(project.createdAt) : '…'}</div>
           </div>
@@ -230,7 +230,7 @@ export function ProjectPage({ projectId }: { projectId: string }) {
                     {stories.map((story) => (
                       <li key={story.id} className="story grid gap-2 py-4">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <h3 className="text-sm font-semibold">{story.title}</h3>
+                          <h3 className="min-w-0 text-sm font-semibold wrap-anywhere">{story.title}</h3>
                           <Button
                             variant="outline"
                             size="sm"
