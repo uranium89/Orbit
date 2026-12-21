@@ -1,41 +1,39 @@
-import { DesktopOutlined, MoonOutlined, SunOutlined } from '@ant-design/icons';
-import type { ButtonProps, MenuProps } from 'antd';
-import { Button, Dropdown } from 'antd';
-import type { ReactNode } from 'react';
+import { Check, Monitor, Moon, Sun } from 'lucide-react';
 
 import type { ThemePreference } from '../theme-preference';
 import { useThemePreference } from '../theme-context';
+import { Button } from './ui/button.tsx';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from './ui/dropdown-menu.tsx';
 
-const labels: Record<ThemePreference, string> = { light: 'Light theme', dark: 'Dark theme', system: 'System theme' };
-
-const icons: Record<ThemePreference, ReactNode> = {
-  light: <SunOutlined />,
-  dark: <MoonOutlined />,
-  system: <DesktopOutlined />,
-};
+const options: Array<{ value: ThemePreference; label: string; icon: typeof Sun }> = [
+  { value: 'light', label: 'Light theme', icon: Sun },
+  { value: 'dark', label: 'Dark theme', icon: Moon },
+  { value: 'system', label: 'System theme', icon: Monitor },
+];
 
 /** Light/dark/system preference control. The choice is persisted locally. */
-export function ThemeMenu({ buttonProps }: { buttonProps?: ButtonProps }) {
+export function ThemeMenu() {
   const { preference, resolved, setPreference } = useThemePreference();
-
-  const items: MenuProps['items'] = (Object.keys(labels) as ThemePreference[]).map((value) => ({
-    key: value,
-    icon: icons[value],
-    label: labels[value],
-  }));
+  const Current = resolved === 'dark' ? Moon : Sun;
 
   return (
-    <Dropdown
-      trigger={['click']}
-      placement="bottomRight"
-      menu={{
-        items,
-        selectable: true,
-        selectedKeys: [preference],
-        onClick: ({ key }) => setPreference(key as ThemePreference),
-      }}
-    >
-      <Button type="text" aria-label={`Theme: ${preference}`} icon={resolved === 'dark' ? <MoonOutlined /> : <SunOutlined />} {...buttonProps} />
-    </Dropdown>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="icon" aria-label={`Theme: ${preference}`} aria-haspopup="menu">
+          <Current aria-hidden />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-44">
+        <DropdownMenuLabel>Appearance</DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        {options.map(({ value, label, icon: Icon }) => (
+          <DropdownMenuItem key={value} onSelect={() => setPreference(value)}>
+            <Icon aria-hidden />
+            {label}
+            {preference === value && <Check className="ml-auto" aria-hidden />}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

@@ -1,29 +1,28 @@
-import { Tag } from 'antd';
+import { Badge, type BadgeProps } from './ui/badge.tsx';
 
 /**
- * One place that maps Orbit statuses onto Ant Design Tag presets. The `badge`
- * class is the stable hook used by browser tests and the release evidence.
+ * One place that maps Orbit statuses onto badge tones. The `badge` class is the
+ * stable hook used by browser tests and the release evidence.
  */
-const tones: Record<string, string> = {
-  QUEUED: 'default',
-  RUNNING: 'processing',
-  TESTING: 'processing',
+const tones: Record<string, NonNullable<BadgeProps['variant']>> = {
+  QUEUED: 'neutral',
+  RUNNING: 'progress',
+  TESTING: 'progress',
   AWAITING_APPROVAL: 'warning',
-  MERGING: 'processing',
+  MERGING: 'progress',
   MERGED: 'success',
-  FAILED: 'error',
+  FAILED: 'danger',
   passed: 'success',
-  failed: 'error',
-  pending: 'default',
+  failed: 'danger',
+  pending: 'neutral',
   approved: 'success',
-  rejected: 'error',
+  rejected: 'danger',
 };
 
 export function StatusBadge({ status }: { status: string }) {
-  const tone = tones[status] ?? 'default';
   return (
-    <Tag className="badge" color={tone}>
+    <Badge variant={tones[status] ?? 'neutral'} className="badge capitalize" data-status={status}>
       {status.replaceAll('_', ' ').toLowerCase()}
-    </Tag>
+    </Badge>
   );
 }

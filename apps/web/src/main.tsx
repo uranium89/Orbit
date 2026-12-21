@@ -1,12 +1,12 @@
 import { createRoot } from 'react-dom/client';
 
 import { App } from './App';
-import { ThemeProvider } from './components/ThemeProvider';
-import './styles.css';
+import { ThemeProvider } from './components/ThemeProvider.tsx';
+import './index.css';
 import { applyStoredThemeBeforeRender } from './theme-preference';
 
 // Paint the stored theme before React mounts so a dark-mode reload never
-// flashes a white page. This is a bundled module, so CSP script-src stays 'self'.
+// flashes a light page. This is a bundled module, so CSP script-src stays 'self'.
 applyStoredThemeBeforeRender();
 
 const root = document.getElementById('root');

@@ -1,20 +1,11 @@
 import type { ProjectDto } from '@orbit/contracts';
-import {
-  AppstoreOutlined,
-  DesktopOutlined,
-  FolderOpenOutlined,
-  LogoutOutlined,
-  MoonOutlined,
-  PlusOutlined,
-  SearchOutlined,
-  SunOutlined,
-} from '@ant-design/icons';
-import { Flex, Input, Modal, Typography, theme as antdTheme, type InputRef } from 'antd';
+import { Monitor, FolderOpen, LayoutGrid, LogOut, Moon, Plus, Sun } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
 import { requestNewProject } from '../app-commands';
 import { navigate } from '../router';
 import { useThemePreference } from '../theme-context';
+import { CommandDialog, CommandEmpty, CommandFooter, CommandGroup, CommandGroupLabel, CommandInput, CommandItem, CommandList } from './ui/command.tsx';
 
 interface PaletteItem {
   id: string;
@@ -53,9 +44,8 @@ export function CommandPalette({
   onLogout: () => Promise<void>;
   onAfterClose?: () => void;
 }) {
-  const { token } = antdTheme.useToken();
   const { setPreference } = useThemePreference();
-  const inputRef = useRef<InputRef>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
 
@@ -65,7 +55,8 @@ export function CommandPalette({
     setQuery('');
     setActiveIndex(0);
     onClose();
-  }, [onClose]);
+    requestAnimationFrame(() => onAfterClose?.());
+  }, [onClose, onAfterClose]);
 
   const groups = useMemo<PaletteGroup[]>(() => {
     const items: PaletteItem[] = [
@@ -74,7 +65,7 @@ export function CommandPalette({
         group: 'Navigate',
         label: 'Projects overview',
         hint: 'Home',
-        icon: <AppstoreOutlined />,
+        icon: <LayoutGrid />,
         keywords: ['home', 'dashboard', 'workspace'],
         run: () => {
           close();
@@ -86,7 +77,7 @@ export function CommandPalette({
         group: 'Projects',
         label: project.name,
         hint: `on ${project.defaultBranch}`,
-        icon: <FolderOpenOutlined />,
+        icon: <FolderOpen />,
         keywords: ['project', 'repository', project.defaultBranch],
         run: () => {
           close();
@@ -98,7 +89,7 @@ export function CommandPalette({
         group: 'Actions',
         label: 'New project',
         hint: 'Create',
-        icon: <PlusOutlined />,
+        icon: <Plus />,
         keywords: ['create', 'add', 'repository'],
         run: () => {
           close();
@@ -109,7 +100,7 @@ export function CommandPalette({
         id: 'action-sign-out',
         group: 'Actions',
         label: 'Sign out',
-        icon: <LogoutOutlined />,
+        icon: <LogOut />,
         keywords: ['logout', 'account'],
         run: () => {
           close();
@@ -120,7 +111,7 @@ export function CommandPalette({
         id: 'theme-light',
         group: 'Theme',
         label: 'Light theme',
-        icon: <SunOutlined />,
+        icon: <Sun />,
         keywords: ['appearance', 'color'],
         run: () => {
           setPreference('light');
@@ -131,7 +122,7 @@ export function CommandPalette({
         id: 'theme-dark',
         group: 'Theme',
         label: 'Dark theme',
-        icon: <MoonOutlined />,
+        icon: <Moon />,
         keywords: ['appearance', 'color', 'night'],
         run: () => {
           setPreference('dark');
@@ -142,7 +133,7 @@ export function CommandPalette({
         id: 'theme-system',
         group: 'Theme',
         label: 'System theme',
-        icon: <DesktopOutlined />,
+        icon: <Monitor />,
         keywords: ['appearance', 'auto', 'os'],
         run: () => {
           setPreference('system');
@@ -166,7 +157,7 @@ export function CommandPalette({
   const flat = useMemo(() => groups.flatMap((group) => group.items), [groups]);
   const active = flat[Math.min(activeIndex, Math.max(flat.length - 1, 0))];
 
-  // Focus before the open animation so the first typed character is not lost.
+  // Focus before paint so the first typed character is not lost.
   useLayoutEffect(() => {
     if (open) inputRef.current?.focus();
   }, [open]);
@@ -198,116 +189,64 @@ export function CommandPalette({
   }
 
   return (
-    <Modal
-      open={open}
-      onCancel={close}
-      footer={null}
-      closable={false}
-      width={560}
-      style={{ top: 84 }}
-      title={<span className="sr-only">Command palette</span>}
-      styles={{ header: { display: 'none' }, body: { padding: 0 } }}
-      afterOpenChange={(visible) => {
-        if (!visible) {
-          onAfterClose?.();
-          return;
-        }
-        requestAnimationFrame(() => inputRef.current?.focus());
-      }}
-    >
-      <div style={{ padding: token.paddingSM, borderBottom: `1px solid ${token.colorBorderSecondary}` }}>
-        <Input
-          ref={inputRef}
-          role="combobox"
-          aria-label="Search projects and actions"
-          aria-expanded
-          aria-controls="command-palette-list"
-          aria-autocomplete="list"
-          {...(active ? { 'aria-activedescendant': `palette-option-${active.id}` } : {})}
-          autoComplete="off"
-          prefix={<SearchOutlined />}
-          placeholder="Search projects and actions…"
-          value={query}
-          onChange={(event) => {
-            setQuery(event.target.value);
-            setActiveIndex(0);
-          }}
-          onKeyDown={onKeyDown}
-        />
-      </div>
+    <CommandDialog open={open} onOpenChange={(next) => (!next ? close() : undefined)} label="Command palette">
+      <CommandInput
+        ref={inputRef}
+        role="combobox"
+        aria-label="Search projects and actions"
+        aria-expanded
+        aria-controls="command-palette-list"
+        aria-autocomplete="list"
+        {...(active ? { 'aria-activedescendant': `palette-option-${active.id}` } : {})}
+        placeholder="Search projects and actions…"
+        value={query}
+        onChange={(event) => {
+          setQuery(event.target.value);
+          setActiveIndex(0);
+        }}
+        onKeyDown={onKeyDown}
+      />
 
-      <div id="command-palette-list" role="listbox" aria-label="Commands and projects" style={{ maxHeight: 360, overflowY: 'auto', padding: token.paddingXS }}>
-        {groups.map((group) => (
-          <div key={group.name} role="group" aria-labelledby={`palette-group-${group.name.toLowerCase()}`}>
-            <div
-              id={`palette-group-${group.name.toLowerCase()}`}
-              style={{
-                padding: `${token.paddingXS}px ${token.paddingSM}px`,
-                color: token.colorTextTertiary,
-                fontSize: token.fontSizeSM,
-                fontWeight: token.fontWeightStrong,
-              }}
-            >
-              {group.name}
-            </div>
-            {group.items.map((item) => {
-              const index = flat.indexOf(item);
-              const selected = index === activeIndex;
-              return (
-                <div
-                  key={item.id}
-                  id={`palette-option-${item.id}`}
-                  role="option"
-                  aria-selected={selected}
-                  onClick={item.run}
-                  onMouseMove={() => setActiveIndex(index)}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: token.marginSM,
-                    minHeight: 40,
-                    padding: `${token.paddingXS}px ${token.paddingSM}px`,
-                    borderRadius: token.borderRadiusSM,
-                    cursor: 'pointer',
-                    background: selected ? token.colorFillSecondary : 'transparent',
-                    color: token.colorText,
-                  }}
-                >
-                  <span aria-hidden style={{ color: token.colorTextSecondary }}>
-                    {item.icon}
-                  </span>
-                  <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.label}</span>
-                  {item.hint && (
-                    <span aria-hidden style={{ marginInlineStart: 'auto', color: token.colorTextTertiary, fontSize: token.fontSizeSM }}>
-                      {item.hint}
+      <CommandList id="command-palette-list" role="listbox" aria-label="Commands and projects">
+        {groups.map((group) => {
+          const groupId = `palette-group-${group.name.toLowerCase()}`;
+          return (
+            <CommandGroup key={group.name} aria-labelledby={groupId}>
+              <CommandGroupLabel id={groupId}>{group.name}</CommandGroupLabel>
+              {group.items.map((item) => {
+                const index = flat.indexOf(item);
+                return (
+                  <CommandItem
+                    key={item.id}
+                    id={`palette-option-${item.id}`}
+                    role="option"
+                    aria-selected={index === activeIndex}
+                    selected={index === activeIndex}
+                    onClick={item.run}
+                    onMouseMove={() => setActiveIndex(index)}
+                  >
+                    <span aria-hidden className="text-muted-foreground [&_svg]:size-4">
+                      {item.icon}
                     </span>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        ))}
-        {flat.length === 0 && (
-          <div role="status" style={{ padding: token.padding, color: token.colorTextSecondary, textAlign: 'center' }}>
-            No matching commands or projects.
-          </div>
-        )}
-      </div>
+                    <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                    {item.hint && (
+                      <span aria-hidden className="ml-auto shrink-0 text-xs text-muted-foreground">
+                        {item.hint}
+                      </span>
+                    )}
+                  </CommandItem>
+                );
+              })}
+            </CommandGroup>
+          );
+        })}
+        {flat.length === 0 && <CommandEmpty role="status">No matching commands or projects.</CommandEmpty>}
+      </CommandList>
 
-      <Flex
-        justify="space-between"
-        align="center"
-        gap="small"
-        wrap
-        style={{ padding: `${token.paddingXS}px ${token.paddingSM}px`, borderTop: `1px solid ${token.colorBorderSecondary}`, color: token.colorTextTertiary }}
-      >
-        <Typography.Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-          {projects === null ? 'Loading projects…' : `${projects.length} projects available`}
-        </Typography.Text>
-        <Typography.Text type="secondary" style={{ fontSize: token.fontSizeSM }}>
-          ↑↓ navigate · ↵ select · esc close
-        </Typography.Text>
-      </Flex>
-    </Modal>
+      <CommandFooter>
+        <span>{projects === null ? 'Loading projects…' : `${projects.length} projects available`}</span>
+        <span className="hidden sm:inline">↑↓ navigate · ↵ select · esc close</span>
+      </CommandFooter>
+    </CommandDialog>
   );
 }

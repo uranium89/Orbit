@@ -18,9 +18,9 @@ const execFileAsync = promisify(execFile);
  *
  * - readiness is reachable through the proxy;
  * - HSTS and the other security headers are present, with scripts strict and
- *   inline styles allowed only for Ant Design's CSS-in-JS runtime;
- * - a real Chromium page over HTTPS is actually styled by Ant Design and
- *   reports no CSP violations on login and on the projects page;
+ *   inline styles allowed only for Radix's inline positioning styles;
+ * - a real Chromium page over HTTPS is actually styled by the compiled
+ *   Tailwind stylesheet and reports no CSP violations on login and projects;
  * - the session cookie is Secure/HttpOnly/SameSite=Strict;
  * - plain HTTP is not published to the host.
  *
@@ -140,7 +140,10 @@ try {
   );
   assert(csp.get('default-src') === "'self'", `unexpected CSP default-src: ${contentSecurityPolicy}`);
   assert(csp.get('script-src') === "'self'", `script-src must stay strict: ${contentSecurityPolicy}`);
-  assert(csp.get('style-src') === "'self' 'unsafe-inline'", `style-src must allow Ant Design CSS-in-JS without weakening scripts: ${contentSecurityPolicy}`);
+  assert(
+    csp.get('style-src') === "'self' 'unsafe-inline'",
+    `style-src must allow Radix inline positioning without weakening scripts: ${contentSecurityPolicy}`,
+  );
   assert(csp.get('object-src') === "'none'", `object-src must stay none: ${contentSecurityPolicy}`);
 
   const login = await request('/api/auth/login', {
@@ -160,9 +163,9 @@ try {
   const { stdout: tlsPortOutput } = await run([...compose, 'port', 'web', '8443']);
   assert(tlsPortOutput.trim().endsWith(`:${httpsPort}`), `TLS 8443 must be published on ${httpsPort}, found: ${tlsPortOutput.trim()}`);
 
-  // Browser-level check: the CSP must not block Ant Design's runtime CSS-in-JS.
-  // Header assertions alone cannot see an unstyled page, which is exactly how
-  // this regression shipped before.
+  // Browser-level check: the CSP must not block the compiled Tailwind stylesheet
+  // or Radix's inline positioning styles. Header assertions alone cannot see an
+  // unstyled page, which is exactly how this regression shipped before.
   const browser = await chromium.launch();
   try {
     const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1280, height: 900 } });
@@ -173,33 +176,42 @@ try {
     });
     await page.goto(origin, { waitUntil: 'networkidle' });
 
-    const primary = page.locator('.ant-btn-primary').first();
+    const primary = page.getByRole('button', { name: 'Sign in' });
     await primary.waitFor({ state: 'visible', timeout: 30_000 });
+    const tokens = await page.evaluate(() => {
+      const root = globalThis.getComputedStyle(globalThis.document.documentElement);
+      return { radius: root.getPropertyValue('--radius').trim(), background: root.backgroundColor };
+    });
+    assert(Number.parseFloat(tokens.radius) === 0.75, `the compiled Tailwind tokens are missing over HTTPS: ${JSON.stringify(tokens)}`);
+    assert(tokens.background !== '' && tokens.background !== 'rgba(0, 0, 0, 0)', `the Tailwind canvas is unpainted over HTTPS: ${JSON.stringify(tokens)}`);
     const primaryStyle = await primary.evaluate((element) => {
       const style = globalThis.getComputedStyle(element);
       return { backgroundColor: style.backgroundColor, borderRadius: style.borderRadius, height: style.height };
     });
-    assert(primaryStyle.backgroundColor === 'rgb(31, 95, 191)', `antd primary button is unstyled over HTTPS: ${JSON.stringify(primaryStyle)}`);
-    assert(primaryStyle.borderRadius === '8px', `antd primary button lost the theme radius over HTTPS: ${JSON.stringify(primaryStyle)}`);
-    assert(primaryStyle.height === '36px', `antd primary button lost the theme control height over HTTPS: ${JSON.stringify(primaryStyle)}`);
-    const cardPadding = await page
-      .locator('.ant-card-body')
+    assert(
+      !['', 'rgba(0, 0, 0, 0)', 'rgb(239, 239, 239)'].includes(primaryStyle.backgroundColor),
+      `the sign-in button is unstyled over HTTPS: ${JSON.stringify(primaryStyle)}`,
+    );
+    assert(primaryStyle.borderRadius === '10px', `the sign-in button lost its radius over HTTPS: ${JSON.stringify(primaryStyle)}`);
+    assert(primaryStyle.height === '36px', `the sign-in button lost its control height over HTTPS: ${JSON.stringify(primaryStyle)}`);
+    const cardPaddingTop = await page
+      .locator('[data-slot="card"]')
       .first()
-      .evaluate((element) => globalThis.getComputedStyle(element).padding);
-    assert(cardPadding === '20px', `antd card lost the theme padding over HTTPS: ${cardPadding}`);
+      .evaluate((element) => globalThis.getComputedStyle(element).paddingTop);
+    assert(cardPaddingTop === '20px', `the card lost its theme padding over HTTPS: ${cardPaddingTop}`);
 
     await page.getByLabel('Email').fill(adminEmail);
     await page.getByLabel('Password').fill(adminPassword);
     await page.getByRole('button', { name: 'Sign in' }).click();
     await page.getByRole('heading', { name: 'Projects', level: 1 }).waitFor({ timeout: 30_000 });
     const projectsButtonStyle = await page
-      .locator('.ant-btn-primary')
+      .getByRole('button', { name: 'New project' })
       .first()
       .evaluate((element) => globalThis.getComputedStyle(element).borderRadius);
-    assert(projectsButtonStyle === '8px', `antd button on the projects page is unstyled over HTTPS: radius ${projectsButtonStyle}`);
+    assert(projectsButtonStyle === '10px', `the projects page button is unstyled over HTTPS: radius ${projectsButtonStyle}`);
 
     assert(cspErrors.length === 0, `browser reported CSP violations over HTTPS:\n${cspErrors.join('\n')}`);
-    console.log('Production HTTPS browser check passed: Ant Design styles applied on login and projects, no CSP violations');
+    console.log('Production HTTPS browser check passed: Tailwind styles applied on login and projects, no CSP violations');
   } finally {
     await browser.close();
   }

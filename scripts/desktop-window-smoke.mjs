@@ -8,7 +8,7 @@
  * Chrome DevTools Protocol instead of adding test hooks to production code:
  *
  * - the window really loaded the loopback UI origin and rendered the app,
- *   including Ant Design's runtime CSS-in-JS styles;
+ *   including the compiled Tailwind stylesheet;
  * - the renderer has no require/process/module and only the three-method
  *   orbitDesktop bridge, and no secret from settings.json is visible to it;
  * - the proxied API is reachable from the renderer, and the backend reports
@@ -169,9 +169,9 @@ const PROBE_EXPRESSION = `(async () => {
     origin: location.origin,
     title: document.title,
     rootChildren: document.getElementById('root')?.children.length ?? 0,
-    appFont: document.querySelector('.ant-app') ? getComputedStyle(document.querySelector('.ant-app')).fontFamily : null,
+    appFont: document.body ? getComputedStyle(document.body).fontFamily : null,
     primaryButton: (() => {
-      const element = document.querySelector('.ant-btn-primary');
+      const element = document.querySelector('button[type="submit"]');
       if (!element) return null;
       const style = getComputedStyle(element);
       return { backgroundColor: style.backgroundColor, borderRadius: style.borderRadius, height: style.height };
@@ -301,10 +301,10 @@ try {
 
       assert(/^http:\/\/127\.0\.0\.1:\d+$/.test(probe.origin), `window did not load the loopback UI origin: ${probe.href}`);
       assert(probe.rootChildren > 0, 'the renderer did not render the Orbit UI');
-      assert(/system-ui/.test(probe.appFont ?? ''), `the renderer blocked Ant Design runtime styles (font: ${probe.appFont})`);
+      assert(/system-ui/.test(probe.appFont ?? ''), `the renderer blocked the Tailwind stylesheet (font: ${probe.appFont})`);
       assert(
-        probe.primaryButton?.borderRadius === '8px' && probe.primaryButton?.height === '36px',
-        `the renderer blocked Ant Design runtime styles (button: ${JSON.stringify(probe.primaryButton)})`,
+        probe.primaryButton?.borderRadius === '10px' && probe.primaryButton?.height === '36px',
+        `the renderer blocked the Tailwind stylesheet (button: ${JSON.stringify(probe.primaryButton)})`,
       );
       assert(probe.requireType === 'undefined', `renderer exposes require (${probe.requireType})`);
       assert(probe.processType === 'undefined', `renderer exposes process (${probe.processType})`);
