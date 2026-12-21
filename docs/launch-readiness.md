@@ -75,14 +75,21 @@ run db:backup`) and verify it (`db:verify-backup`).
   remains qualified for other providers, paid-model quota/cost behavior and concurrent agent
   load.
 - No artifact signing or attestation; integrity rests on SHA-256 checksums, pinned image ids and
-  source provenance.
+  source provenance. See [go-live/signing-status.md](./go-live/signing-status.md) for the inventory
+  and the operator signing procedure.
 - The desktop app was validated under `xvfb` and by package inspection, not on a physical desktop;
-  the Compose deployment was drilled in a clean directory, not on a fresh physical host.
-- Cross-version upgrade and two-version rollback are unproven because no earlier release exists.
+  the Compose deployment was drilled in a clean directory, not on a fresh physical host. The
+  physical-host and physical-desktop checklists are in
+  [go-live/](./go-live/README.md) and are not yet run.
+- Cross-version rc.5 -> rc.6 -> rc.5 rollback is drilled for the current (unchanged) migration set;
+  a rollback across a migration boundary is still unproven. See
+  [go-live/two-version-rollback-drill.md](./go-live/two-version-rollback-drill.md).
 - Capacity was measured for a 30-connection read-only scenario on a 2 vCPU host with one worker;
   concurrent agent runs are not benchmarked.
-- No moderated usability study and no external-user onboarding yet.
-- Provider quota, rate-limit and cost behavior is known only from a small number of Free-model runs.
+- No moderated usability study and no external-user onboarding yet; the session record template is
+  in [go-live/usability-session-record-template.md](./go-live/usability-session-record-template.md).
+- Provider quota, rate-limit and cost behavior is known only from a small number of Free-model runs;
+  the bounded beta envelope is in [go-live/beta-capacity-envelope.md](./go-live/beta-capacity-envelope.md).
 
 ## Support channel
 

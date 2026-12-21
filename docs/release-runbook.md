@@ -198,8 +198,11 @@ npm run test:smoke
 
 Starting an older application against a newer schema fails closed with
 `DATABASE_SCHEMA_INCOMPATIBLE`; that is the guard, not a reason to edit `schema_migrations` by hand.
-The first release has no earlier release to roll back to, so this procedure is documented and
-rehearsed as far as the artifacts allow, not yet exercised against two published versions.
+
+The rc.5 -> rc.6 -> rc.5 drill exercised this procedure end to end (real data, verified pre-upgrade
+backup, upgrade, application + Git integrity checks, rollback restore, smoke). Both candidates share
+the same migration set, so the drill proves cross-version application rollback, not a rollback
+across a migration boundary. See [go-live/two-version-rollback-drill.md](./go-live/two-version-rollback-drill.md).
 
 ## 10. Stop or reset
 
