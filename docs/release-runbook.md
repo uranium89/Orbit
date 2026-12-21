@@ -329,6 +329,12 @@ diff.
 Recorded on packaged release Compose deployments, using the bundled worker `fa` 0.4.0 and
 `opencode-go/subq-savant-1.4-free`:
 
+- **0.1.0-rc.5 (issue #53):** run `40a94401-60f6-4fa0-97bf-148d9db23710` **passed** in 57.3 s
+  (redacted report `reports/live-fa-acceptance-packaged-rc5.json`, gitignored): observed status
+  sequence `QUEUED → RUNNING → AWAITING_APPROVAL` (the audited transitions include `TESTING`),
+  gates `security`+`tests` passed, independent review approved, pre-approval merge denied with 409,
+  human approval recorded, merged `b45ad485…`, 6 audited transitions, diff 1822 bytes / SHA-256
+  `5b37fabb…`. Distinct from the rc.4 run below.
 - **0.1.0-rc.4 (issue #49):** run `b9e0b99b-21e6-4d45-97ca-4505c938fa56` **passed** in 83.6 s
   (redacted report `reports/live-fa-acceptance-packaged-rc4.json`, gitignored):
   `QUEUED → RUNNING → TESTING → AWAITING_APPROVAL`, gates `security`+`tests` passed, independent
