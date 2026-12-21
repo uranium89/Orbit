@@ -1,6 +1,6 @@
 {
   "name": "@orbit/core",
-  "version": "0.1.0-rc.4",
+  "version": "0.1.0-rc.5",
   "private": true,
   "type": "module",
   "exports": {
@@ -10,7 +10,7 @@
     }
   },
   "dependencies": {
-    "@orbit/contracts": "0.1.0-rc.4",
+    "@orbit/contracts": "0.1.0-rc.5",
     "zod": "^4.3.6"
   }
 }
