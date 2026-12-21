@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -74,35 +74,53 @@ export async function createProject(page: Page, name: string): Promise<string> {
 }
 
 /**
+ * Resolves with the first affordance whose semantic locator is visible, polling
+ * until the deadline. A one-shot isVisible() is not enough: a just-closed menu
+ * (or any modal overlay) keeps the rest of the page aria-hidden for a few
+ * frames, so a role query legitimately resolves to nothing at that instant.
+ */
+async function waitForFirstVisible<A>(page: Page, candidates: ReadonlyArray<{ affordance: A; locator: Locator }>, timeoutMs = 20_000): Promise<A> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    for (const candidate of candidates) {
+      if (await candidate.locator.isVisible().catch(() => false)) return candidate.affordance;
+    }
+    if (Date.now() >= deadline) {
+      throw new Error(`No project navigation affordance became visible within ${timeoutMs}ms.`);
+    }
+    await page.waitForTimeout(100);
+  }
+}
+
+/**
  * Moves to a dedicated project work surface. From the overview it follows the
  * card link; from another project page it uses the shell navigation (opening
  * the mobile sheet when that is the visible control).
  */
 async function openProjectSection(page: Page, section: 'stories' | 'runs'): Promise<void> {
-  const heading = page.getByRole('heading', { name: section === 'stories' ? 'Stories' : 'Runs', level: 1 });
+  const label = section === 'stories' ? 'Stories' : 'Runs';
+  const heading = page.getByRole('heading', { name: label, level: 1 });
   if (await heading.isVisible().catch(() => false)) return;
 
-  const cardLink = page.getByRole('link', { name: `Open ${section}` });
-  if (
-    await cardLink
-      .first()
-      .isVisible()
-      .catch(() => false)
-  ) {
-    await cardLink.first().click();
+  const cardLink = page.getByRole('link', { name: `Open ${section}` }).first();
+  const menu = page.getByRole('button', { name: 'Open navigation menu' });
+  const sidebarLink = page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: label, exact: true });
+
+  const affordance = await waitForFirstVisible(page, [
+    { affordance: 'card' as const, locator: cardLink },
+    { affordance: 'menu' as const, locator: menu },
+    { affordance: 'sidebar' as const, locator: sidebarLink },
+  ]);
+
+  if (affordance === 'card') {
+    await cardLink.click();
+  } else if (affordance === 'menu') {
+    await menu.click();
+    const sheet = page.getByRole('dialog', { name: 'Orbit navigation' });
+    await sheet.getByRole('link', { name: label, exact: true }).click();
+    await expect(sheet).toBeHidden();
   } else {
-    const menu = page.getByRole('button', { name: 'Open navigation menu' });
-    if (await menu.isVisible().catch(() => false)) {
-      await menu.click();
-      const sheet = page.getByRole('dialog', { name: 'Orbit navigation' });
-      await sheet.getByRole('link', { name: section === 'stories' ? 'Stories' : 'Runs', exact: true }).click();
-      await expect(sheet).toBeHidden();
-    } else {
-      await page
-        .getByRole('navigation', { name: 'Primary' })
-        .getByRole('link', { name: section === 'stories' ? 'Stories' : 'Runs', exact: true })
-        .click();
-    }
+    await sidebarLink.click();
   }
   await expect(heading).toBeVisible();
 }
