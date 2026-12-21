@@ -33,6 +33,15 @@ test('the command palette navigates real projects and themes with the keyboard',
   // Closing restores focus to the control that opened the palette.
   await expect(page.getByRole('button', { name: /^Search/ })).toBeFocused();
 
+  // Inside a project the palette also reaches its dedicated work surfaces.
+  await page.keyboard.press('Control+k');
+  await expect(search).toBeFocused();
+  await page.keyboard.type('Stories');
+  await expect(palette.getByRole('option', { name: 'Stories' })).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(palette).toBeHidden();
+  await expect(page.getByRole('heading', { name: 'Stories', level: 1 })).toBeVisible();
+
   // A query with no real match reports an empty state instead of fake results.
   await page.keyboard.press('Control+k');
   await expect(palette).toBeVisible();

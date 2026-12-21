@@ -57,9 +57,9 @@ export async function login(page: Page): Promise<void> {
   await expect(projectsHeading).toBeVisible();
 }
 
-export async function createProject(page: Page, name: string): Promise<void> {
+export async function createProject(page: Page, name: string): Promise<string> {
   await page.goto('/#/projects');
-  // The create form lives in its own tab, opened by the contextual action.
+  // The create dialog is opened by the contextual action.
   await page.getByRole('button', { name: 'New project' }).click();
   await page.getByLabel('New project').fill(name);
   await page.getByRole('button', { name: 'Create project' }).click();
@@ -68,9 +68,55 @@ export async function createProject(page: Page, name: string): Promise<void> {
     .first()
     .click();
   await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible();
+  const projectId = /#\/projects\/([0-9a-f-]{36})/.exec(page.url())?.[1];
+  if (!projectId) throw new Error(`Project overview URL does not carry a project id: ${page.url()}`);
+  return projectId;
+}
+
+/**
+ * Moves to a dedicated project work surface. From the overview it follows the
+ * card link; from another project page it uses the shell navigation (opening
+ * the mobile sheet when that is the visible control).
+ */
+async function openProjectSection(page: Page, section: 'stories' | 'runs'): Promise<void> {
+  const heading = page.getByRole('heading', { name: section === 'stories' ? 'Stories' : 'Runs', level: 1 });
+  if (await heading.isVisible().catch(() => false)) return;
+
+  const cardLink = page.getByRole('link', { name: `Open ${section}` });
+  if (
+    await cardLink
+      .first()
+      .isVisible()
+      .catch(() => false)
+  ) {
+    await cardLink.first().click();
+  } else {
+    const menu = page.getByRole('button', { name: 'Open navigation menu' });
+    if (await menu.isVisible().catch(() => false)) {
+      await menu.click();
+      const sheet = page.getByRole('dialog', { name: 'Orbit navigation' });
+      await sheet.getByRole('link', { name: section === 'stories' ? 'Stories' : 'Runs', exact: true }).click();
+      await expect(sheet).toBeHidden();
+    } else {
+      await page
+        .getByRole('navigation', { name: 'Primary' })
+        .getByRole('link', { name: section === 'stories' ? 'Stories' : 'Runs', exact: true })
+        .click();
+    }
+  }
+  await expect(heading).toBeVisible();
+}
+
+export function openProjectStories(page: Page): Promise<void> {
+  return openProjectSection(page, 'stories');
+}
+
+export function openProjectRuns(page: Page): Promise<void> {
+  return openProjectSection(page, 'runs');
 }
 
 export async function createStory(page: Page, story: { title: string; description: string; criteria: string }): Promise<void> {
+  await openProjectStories(page);
   await page.getByLabel('Title').fill(story.title);
   await page.getByLabel('Description').fill(story.description);
   await page.getByLabel('Acceptance criteria').fill(story.criteria);

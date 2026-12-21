@@ -6,6 +6,8 @@ import { AppShell } from './components/AppShell.tsx';
 import { SkipLink } from './components/SkipLink.tsx';
 import { LoginPage } from './pages/LoginPage.tsx';
 import { ProjectPage } from './pages/ProjectPage.tsx';
+import { ProjectRunsPage } from './pages/ProjectRunsPage.tsx';
+import { ProjectStoriesPage } from './pages/ProjectStoriesPage.tsx';
 import { ProjectsPage } from './pages/ProjectsPage.tsx';
 import { RunPage } from './pages/RunPage.tsx';
 import { navigate, useRoute } from './router';
@@ -44,6 +46,8 @@ export function App() {
       <AppShell user={user} route={route} onLogout={logout}>
         {route.name === 'projects' && <ProjectsPage />}
         {route.name === 'project' && <ProjectPage projectId={route.id} />}
+        {route.name === 'projectStories' && <ProjectStoriesPage projectId={route.id} />}
+        {route.name === 'projectRuns' && <ProjectRunsPage projectId={route.id} />}
         {route.name === 'run' && <RunPage runId={route.id} currentUserId={user.id} />}
       </AppShell>
     </>

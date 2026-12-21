@@ -52,7 +52,55 @@ test('the dashboard shell adapts between a desktop sidebar and a mobile sheet', 
   // The shell keeps breadcrumb context and stays within the viewport on
   // project pages too.
   const projectName = uniqueName('Shell project');
-  await createProject(page, projectName);
+  const projectId = await createProject(page, projectName);
   await expectNoHorizontalOverflow(page);
-  await expect(page.getByRole('navigation', { name: 'Breadcrumb' }).getByText(projectName)).toBeVisible();
+  const breadcrumb = page.getByRole('navigation', { name: 'Breadcrumb' });
+  await expect(breadcrumb.getByText(projectName)).toBeVisible();
+
+  // The overview points at the two work surfaces but no longer bundles them.
+  await expect(page.getByRole('heading', { name: 'New story', level: 2 })).toHaveCount(0);
+  await expect(page.locator('.run-list')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Open stories' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Open runs' })).toBeVisible();
+
+  // Navigate to Stories through the shell (sheet on phones, sidebar on desktop).
+  if (isMobile) {
+    await page.getByRole('button', { name: 'Open navigation menu' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Orbit navigation' });
+    await expect(sheet).toBeVisible();
+    await sheet.getByRole('link', { name: 'Stories', exact: true }).click();
+    await expect(sheet).toBeHidden();
+  } else {
+    const primary = page.getByRole('navigation', { name: 'Primary' });
+    await expect(primary.getByRole('link', { name: new RegExp(projectName) })).toHaveAttribute('aria-current', 'page');
+    await primary.getByRole('link', { name: 'Stories', exact: true }).click();
+  }
+  await expect(page.getByRole('heading', { name: 'Stories', level: 1 })).toBeVisible();
+  await expect(page.locator('#main-content')).toBeFocused();
+
+  // The selected state follows the dedicated route.
+  if (isMobile) {
+    await page.getByRole('button', { name: 'Open navigation menu' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Orbit navigation' });
+    await expect(sheet.getByRole('link', { name: 'Stories', exact: true })).toHaveAttribute('aria-current', 'page');
+    await page.keyboard.press('Escape');
+    await expect(sheet).toBeHidden();
+  } else {
+    await expect(page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Stories', exact: true })).toHaveAttribute('aria-current', 'page');
+  }
+
+  // Direct load, refresh and bookmark all resolve the new hash routes.
+  for (const [section, heading] of [
+    ['stories', 'Stories'],
+    ['runs', 'Runs'],
+  ] as const) {
+    await page.goto(`/#/projects/${projectId}/${section}`);
+    await expect(page.getByRole('heading', { name: heading, level: 1 })).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole('heading', { name: heading, level: 1 })).toBeVisible();
+  }
+
+  // The breadcrumb walks back up to the overview.
+  await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: projectName }).click();
+  await expect(page.getByRole('heading', { name: projectName, level: 1 })).toBeVisible();
 });
