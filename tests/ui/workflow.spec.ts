@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
 import { expectUiStyled, watchCspViolations } from './ui-style';
-import { createProject, createStory, dispatchStory, expectNoHorizontalOverflow, login, uniqueName, waitForApproval } from './flow';
+import { createProject, createStory, dispatchStory, expectNoHorizontalOverflow, login, openProjectRuns, uniqueName, waitForApproval } from './flow';
 
 /** The subset of the API the browser run record keeps: ids, statuses and the exact diff. */
 interface BrowserRunRecord {
@@ -44,9 +44,6 @@ test('a person can go from login to an approved and merged run', async ({ page, 
   const projectName = uniqueName('Browser project');
   await createProject(page, projectName);
 
-  // Layout stays responsive: one column on phones, two on desktop.
-  const columns = await page.locator('.project-grid').evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(' ').filter(Boolean).length);
-  expect(columns).toBe(isMobile ? 1 : 2);
   await expectNoHorizontalOverflow(page);
 
   const storyTitle = uniqueName('Browser story');
@@ -55,6 +52,11 @@ test('a person can go from login to an approved and merged run', async ({ page, 
     description: 'Create a small deterministic implementation with executable evidence for the browser flow.',
     criteria: 'Gates pass, the exact diff is visible, and a human approves before merge.',
   });
+
+  // The stories workspace stays responsive: one column on phones, two on desktop.
+  const columns = await page.locator('.project-grid').evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(' ').filter(Boolean).length);
+  expect(columns).toBe(isMobile ? 1 : 2);
+  await expectNoHorizontalOverflow(page);
   await dispatchStory(page, storyTitle);
   const runId = /#\/runs\/([0-9a-f-]{36})/.exec(page.url())?.[1];
   if (!runId) throw new Error(`Run page URL does not carry a run id: ${page.url()}`);
@@ -136,7 +138,7 @@ test('a person can go from login to an approved and merged run', async ({ page, 
 
   // The project run list reflects the merged run.
   await page.getByRole('link', { name: 'Back to project' }).click();
-  await page.getByRole('tab', { name: 'Runs' }).click();
+  await openProjectRuns(page);
   await expect(page.locator('.run-list')).toContainText('merged');
 
   expect(cspViolations, `the browser blocked styles or other resources:\n${cspViolations.join('\n')}`).toEqual([]);

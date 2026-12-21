@@ -1,9 +1,9 @@
 import type { ProjectDto } from '@orbit/contracts';
-import { Monitor, FolderOpen, LayoutGrid, LogOut, Moon, Plus, Sun } from 'lucide-react';
+import { BookOpen, Monitor, FolderOpen, LayoutGrid, LogOut, Moon, PlayCircle, Plus, Sun } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
 import { requestNewProject } from '../app-commands';
-import { navigate } from '../router';
+import { navigate, type Route } from '../router';
 import { useThemePreference } from '../theme-context';
 import { CommandDialog, CommandEmpty, CommandFooter, CommandGroup, CommandGroupLabel, CommandInput, CommandItem, CommandList } from './ui/command.tsx';
 
@@ -33,12 +33,14 @@ const maxProjectResults = 8;
  */
 export function CommandPalette({
   open,
+  route,
   projects,
   onClose,
   onLogout,
   onAfterClose,
 }: {
   open: boolean;
+  route: Route;
   projects: ProjectDto[] | null;
   onClose: () => void;
   onLogout: () => Promise<void>;
@@ -58,6 +60,9 @@ export function CommandPalette({
     requestAnimationFrame(() => onAfterClose?.());
   }, [onClose, onAfterClose]);
 
+  const currentProjectId = route.name === 'project' || route.name === 'projectStories' || route.name === 'projectRuns' ? route.id : null;
+  const currentProjectName = currentProjectId ? projects?.find((project) => project.id === currentProjectId)?.name : undefined;
+
   const groups = useMemo<PaletteGroup[]>(() => {
     const items: PaletteItem[] = [
       {
@@ -72,6 +77,46 @@ export function CommandPalette({
           navigate('/projects');
         },
       },
+      ...(currentProjectId
+        ? ([
+            {
+              id: 'nav-project-overview',
+              group: 'Navigate',
+              label: currentProjectName ?? 'Project overview',
+              hint: 'Overview',
+              icon: <FolderOpen />,
+              keywords: ['project', 'workspace', 'repository'],
+              run: () => {
+                close();
+                navigate(`/projects/${currentProjectId}`);
+              },
+            },
+            {
+              id: 'nav-project-stories',
+              group: 'Navigate',
+              label: 'Stories',
+              ...(currentProjectName ? { hint: currentProjectName } : {}),
+              icon: <BookOpen />,
+              keywords: ['project', 'story', 'write', 'dispatch'],
+              run: () => {
+                close();
+                navigate(`/projects/${currentProjectId}/stories`);
+              },
+            },
+            {
+              id: 'nav-project-runs',
+              group: 'Navigate',
+              label: 'Runs',
+              ...(currentProjectName ? { hint: currentProjectName } : {}),
+              icon: <PlayCircle />,
+              keywords: ['project', 'run', 'monitor', 'approval'],
+              run: () => {
+                close();
+                navigate(`/projects/${currentProjectId}/runs`);
+              },
+            },
+          ] satisfies PaletteItem[])
+        : []),
       ...(projects ?? []).map<PaletteItem>((project) => ({
         id: `project-${project.id}`,
         group: 'Projects',
@@ -152,7 +197,7 @@ export function CommandPalette({
     const limited = filtered.filter((item) => item.group !== 'Projects' || kept.has(item.id));
 
     return groupOrder.map((name) => ({ name, items: limited.filter((item) => item.group === name) })).filter((group) => group.items.length > 0);
-  }, [projects, query, close, onLogout, setPreference]);
+  }, [projects, query, close, onLogout, setPreference, currentProjectId, currentProjectName]);
 
   const flat = useMemo(() => groups.flatMap((group) => group.items), [groups]);
   const active = flat[Math.min(activeIndex, Math.max(flat.length - 1, 0))];

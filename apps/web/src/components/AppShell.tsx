@@ -1,5 +1,18 @@
 import type { ProjectDto, UserDto } from '@orbit/contracts';
-import { ChevronLeft, ChevronRight, FolderOpen, LayoutGrid, LogOut, Menu, MonitorPlay, Search, ShieldCheck, UserRound } from 'lucide-react';
+import {
+  BookOpen,
+  ChevronLeft,
+  ChevronRight,
+  FolderOpen,
+  LayoutGrid,
+  LogOut,
+  Menu,
+  MonitorPlay,
+  PlayCircle,
+  Search,
+  ShieldCheck,
+  UserRound,
+} from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { api } from '../api';
@@ -101,12 +114,7 @@ function Navigation({
   collapsed?: boolean;
   onNavigate?: () => void;
 }) {
-  const current =
-    route.name === 'project'
-      ? { href: `#/projects/${route.id}`, icon: <FolderOpen />, label: projectName ?? 'Project workspace' }
-      : route.name === 'run'
-        ? { href: `#/runs/${route.id}`, icon: <MonitorPlay />, label: 'Run monitoring' }
-        : null;
+  const projectId = route.name === 'project' || route.name === 'projectStories' || route.name === 'projectRuns' ? route.id : null;
 
   return (
     <nav aria-label="Primary" className="grid grid-cols-1 gap-1">
@@ -120,22 +128,63 @@ function Navigation({
           {...(onNavigate ? { onNavigate } : {})}
         />
       </NavGroup>
-      {current && (
+      {projectId && (
         <NavGroup title="Current" collapsed={collapsed}>
-          <NavLink href={current.href} active icon={current.icon} label={current.label} collapsed={collapsed} {...(onNavigate ? { onNavigate } : {})} />
+          <NavLink
+            href={`#/projects/${projectId}`}
+            active={route.name === 'project'}
+            icon={<FolderOpen />}
+            label={projectName ?? 'Project workspace'}
+            collapsed={collapsed}
+            {...(onNavigate ? { onNavigate } : {})}
+          />
+          <NavLink
+            href={`#/projects/${projectId}/stories`}
+            active={route.name === 'projectStories'}
+            icon={<BookOpen />}
+            label="Stories"
+            collapsed={collapsed}
+            {...(onNavigate ? { onNavigate } : {})}
+          />
+          <NavLink
+            href={`#/projects/${projectId}/runs`}
+            active={route.name === 'projectRuns'}
+            icon={<PlayCircle />}
+            label="Runs"
+            collapsed={collapsed}
+            {...(onNavigate ? { onNavigate } : {})}
+          />
+        </NavGroup>
+      )}
+      {route.name === 'run' && (
+        <NavGroup title="Current" collapsed={collapsed}>
+          <NavLink
+            href={`#/runs/${route.id}`}
+            active
+            icon={<MonitorPlay />}
+            label="Run monitoring"
+            collapsed={collapsed}
+            {...(onNavigate ? { onNavigate } : {})}
+          />
         </NavGroup>
       )}
     </nav>
   );
 }
 
+type Crumb = { label: string; href?: string };
+
 function Breadcrumbs({ route, projectName }: { route: Route; projectName?: string }) {
-  const trail =
+  const trail: Crumb[] =
     route.name === 'projects'
       ? [{ label: 'Projects' }]
       : route.name === 'project'
         ? [{ label: 'Projects', href: '#/projects' }, { label: projectName ?? 'Project' }]
-        : [{ label: 'Projects', href: '#/projects' }, { label: `Run ${route.id.slice(0, 8)}` }];
+        : route.name === 'projectStories'
+          ? [{ label: 'Projects', href: '#/projects' }, { label: projectName ?? 'Project', href: `#/projects/${route.id}` }, { label: 'Stories' }]
+          : route.name === 'projectRuns'
+            ? [{ label: 'Projects', href: '#/projects' }, { label: projectName ?? 'Project', href: `#/projects/${route.id}` }, { label: 'Runs' }]
+            : [{ label: 'Projects', href: '#/projects' }, { label: `Run ${route.id.slice(0, 8)}` }];
 
   return (
     <nav aria-label="Breadcrumb" className="min-w-0">
@@ -147,7 +196,7 @@ function Breadcrumbs({ route, projectName }: { route: Route; projectName?: strin
                 <title>separator</title>
               </ChevronRight>
             )}
-            {'href' in item && item.href ? (
+            {item.href ? (
               <a
                 href={item.href}
                 className="truncate text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/45"
@@ -203,8 +252,32 @@ function AccountMenu({ user, onLogout }: { user: UserDto; onLogout: () => Promis
 export function AppShell({ user, route, onLogout, children }: { user: UserDto; route: Route; onLogout: () => Promise<void>; children: ReactNode }) {
   const [collapsed, setCollapsed] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(false);
   const [projects, setProjects] = useState<ProjectDto[] | null>(null);
   const searchButtonRef = useRef<HTMLButtonElement>(null);
+  const mainRef = useRef<HTMLElement>(null);
+  const navigatingRef = useRef(false);
+  const currentRouteKey = 'id' in route ? `${route.name}:${route.id}` : route.name;
+  const previousRouteKey = useRef(currentRouteKey);
+
+  // A route change dismisses the mobile sheet and moves focus to the content
+  // region, so keyboard and screen-reader users start at the new page instead
+  // of the link they just left. The first render is deliberately ignored.
+  useEffect(() => {
+    if (previousRouteKey.current === currentRouteKey) return;
+    previousRouteKey.current = currentRouteKey;
+    // The sheet restores focus to its trigger by default; on a navigation the
+    // new page content is the sensible focus target instead.
+    if (sheetOpen) navigatingRef.current = true;
+    setSheetOpen(false);
+    const frame = requestAnimationFrame(() => {
+      // The command palette restores focus to its trigger after a jump; that
+      // deliberate target wins over the generic page focus.
+      if (document.activeElement === searchButtonRef.current || document.activeElement === mainRef.current) return;
+      mainRef.current?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [currentRouteKey, sheetOpen]);
 
   // One project list feeds the breadcrumb, the sidebar and the palette. It is
   // refreshed on route changes (a project may have just been created) and
@@ -236,7 +309,8 @@ export function AppShell({ user, route, onLogout, children }: { user: UserDto; r
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [paletteOpen]);
 
-  const projectName = route.name === 'project' ? projects?.find((project) => project.id === route.id)?.name : undefined;
+  const projectId = route.name === 'project' || route.name === 'projectStories' || route.name === 'projectRuns' ? route.id : undefined;
+  const projectName = projectId ? projects?.find((project) => project.id === projectId)?.name : undefined;
 
   return (
     <>
@@ -288,19 +362,35 @@ export function AppShell({ user, route, onLogout, children }: { user: UserDto; r
         <div className="flex min-w-0 flex-1 flex-col">
           <header className="flex h-14 items-center justify-between gap-3 border-b border-border bg-background px-3 sm:px-5">
             <div className="flex min-w-0 items-center gap-1.5">
-              <Sheet>
+              <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
                 <SheetTrigger asChild>
                   <Button variant="ghost" size="icon-sm" aria-label="Open navigation menu" className="text-muted-foreground lg:hidden">
                     <Menu aria-hidden />
                   </Button>
                 </SheetTrigger>
-                <SheetContent side="left" className="w-[288px] max-w-[85vw] p-0">
+                <SheetContent
+                  side="left"
+                  className="w-[288px] max-w-[85vw] p-0"
+                  onCloseAutoFocus={(event) => {
+                    if (!navigatingRef.current) return;
+                    navigatingRef.current = false;
+                    event.preventDefault();
+                    mainRef.current?.focus();
+                  }}
+                >
                   <SheetHeader>
                     <SheetTitle>Orbit navigation</SheetTitle>
                     <SheetDescription>Workspace, current context and account.</SheetDescription>
                   </SheetHeader>
                   <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3">
-                    <Navigation route={route} {...(projectName ? { projectName } : {})} />
+                    <Navigation
+                      route={route}
+                      {...(projectName ? { projectName } : {})}
+                      onNavigate={() => {
+                        navigatingRef.current = true;
+                        setSheetOpen(false);
+                      }}
+                    />
                   </div>
                   <div className="mt-auto grid grid-cols-1 gap-3 border-t border-border p-4">
                     <div className="flex items-start gap-2 rounded-lg border border-border bg-muted/50 p-2.5 text-xs text-muted-foreground">
@@ -339,7 +429,7 @@ export function AppShell({ user, route, onLogout, children }: { user: UserDto; r
             </div>
           </header>
 
-          <main id="main-content" tabIndex={-1} className="mx-auto w-full max-w-[1400px] flex-1 px-4 py-6 outline-none sm:px-6 lg:px-8">
+          <main ref={mainRef} id="main-content" tabIndex={-1} className="mx-auto w-full max-w-[1400px] flex-1 px-4 py-6 outline-none sm:px-6 lg:px-8">
             {children}
           </main>
         </div>
@@ -347,6 +437,7 @@ export function AppShell({ user, route, onLogout, children }: { user: UserDto; r
 
       <CommandPalette
         open={paletteOpen}
+        route={route}
         projects={projects}
         onClose={() => setPaletteOpen(false)}
         onLogout={onLogout}

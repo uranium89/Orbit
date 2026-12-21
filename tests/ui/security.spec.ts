@@ -24,7 +24,8 @@ test('stored project and story content renders as inert text', async ({ page }) 
   await createStory(page, { title: storyTitle, description: storyDescription, criteria: storyCriteria });
   await expectNoHorizontalOverflow(page);
 
-  await expect(page.getByRole('heading', { name: projectName, level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Stories', level: 1 })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link', { name: projectName })).toBeVisible();
   await expect(page.getByRole('heading', { name: storyTitle, level: 3 })).toBeVisible();
   await expect(page.locator('img[src="x"]')).toHaveCount(0);
   await expect(page.locator('script', { hasText: '__orbitXss' })).toHaveCount(0);

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { createProject, login, uniqueName } from './flow';
+import { createProject, login, openProjectStories, uniqueName } from './flow';
 import { expectUiStyled, watchCspViolations } from './ui-style';
 
 /**
@@ -36,8 +36,15 @@ test('Tailwind and Radix styles apply without CSP violations', async ({ page, is
     await expect(page.locator('header').first()).toHaveCSS('height', '56px');
   }
 
-  await createProject(page, uniqueName('Styled project'));
-  await expectUiStyled(page, 'project');
+  const projectId = await createProject(page, uniqueName('Styled project'));
+  await expectUiStyled(page, 'project overview');
+
+  await openProjectStories(page);
+  await expectUiStyled(page, 'stories');
+
+  await page.goto(`/#/projects/${projectId}/runs`);
+  await expect(page.getByRole('heading', { name: 'Runs', level: 1 })).toBeVisible();
+  await expectUiStyled(page, 'runs');
 
   expect(cspViolations, `the browser blocked styles or other resources:\n${cspViolations.join('\n')}`).toEqual([]);
 });
