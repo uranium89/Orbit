@@ -332,6 +332,12 @@ diff.
 Recorded on packaged release Compose deployments, using the bundled worker `fa` 0.4.0 and
 `opencode-go/subq-savant-1.4-free`:
 
+- **0.1.0-rc.7 (issue #63):** run `16b5153e-d3be-4027-8ef9-449948160eaf` **passed** in 79.2 s
+  (redacted report `reports/live-fa-acceptance-packaged-rc7.json`, gitignored): observed status
+  sequence `QUEUED → RUNNING → AWAITING_APPROVAL` (the audited transitions include `TESTING`),
+  gates `security`+`tests` passed, independent review approved, pre-approval merge denied with 409,
+  human approval recorded, merged `9c654a18…`, 6 audited transitions, diff 2354 bytes / SHA-256
+  `6af4170a…`. The worker ran the separated Stories/Runs pages artifact of this candidate.
 - **0.1.0-rc.6 (issue #58):** run `35a7644a-e33c-4ecd-a27e-0d18c30ef2bb` **passed** in 31.2 s
   (redacted report `reports/live-fa-acceptance-packaged-rc6.json`, gitignored): observed status
   sequence `QUEUED → RUNNING → AWAITING_APPROVAL` (the audited transitions include `TESTING`),
@@ -351,7 +357,7 @@ Recorded on packaged release Compose deployments, using the bundled worker `fa` 
   `c1b7a6f5…`, 6 audited transitions.
 - **0.1.0-rc.3 (issue #43):** run `625f3cdf-044f-46ef-88b9-4b40685af2cd` **passed** in 45.3 s
   (redacted report `reports/live-fa-acceptance-packaged.json`, gitignored), merged `581409045e1d…`.
-- In both runs the credential was supplied by variable name only
+- In these runs the credential was supplied by variable name only
   (`ORBIT_FA_CREDENTIAL_ENV=OPENCODE_API_KEY`); it was never argv, never printed and never mounted
   into the worker. The host auth file and `PI_CODING_AGENT_DIR` were not forwarded.
 

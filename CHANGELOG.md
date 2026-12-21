@@ -2,6 +2,20 @@
 
 All notable changes to Orbit are documented here. Entries are generated from conventional commits by `npm run release:prepare`; the release notes are generated from the manifest by `npm run release:manifest`.
 
+## 0.1.0-rc.7 - 2026-12-21
+
+### Features
+
+- **web:** split stories and runs into dedicated pages (#61) (2096355)
+
+### Documentation
+
+- **release:** record two-version rollback drill and go-live evidence gaps (#55) (322ff0a)
+
+### Tests
+
+- **ui:** wait for a navigation affordance before opening a project section (#61) (ac681e6)
+
 ## 0.1.0-rc.6 - 2026-12-21
 
 ### Features
