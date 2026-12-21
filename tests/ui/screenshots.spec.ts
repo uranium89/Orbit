@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { createProject, createStory, dispatchStory, login, uniqueName, waitForApproval } from './flow';
 
 /**
- * Regenerates the documented after screenshots for the Ant Design redesign.
+ * Regenerates the documented after screenshots for the Tailwind + shadcn/ui redesign.
  * It is opt-in because it drives the whole workflow once per Playwright project:
  *
  *   ORBIT_CAPTURE_SCREENSHOTS=1 npx playwright test tests/ui/screenshots.spec.ts
@@ -71,7 +71,9 @@ test('captures the redesigned pages', async ({ page, isMobile }, testInfo) => {
   await setTheme('Light');
 
   await page.getByRole('button', { name: /^Approve commit/ }).click();
-  await expect(page.getByRole('button', { name: 'Merge and push approved commit' })).toBeVisible();
-  await page.getByRole('checkbox').check();
+  await page.getByRole('button', { name: 'Merge and push approved commit' }).click();
+  const mergeDialog = page.getByRole('dialog', { name: 'Merge this commit?' });
+  await expect(mergeDialog).toBeVisible();
+  await mergeDialog.getByRole('checkbox').check();
   await shot('run-approved-confirm');
 });

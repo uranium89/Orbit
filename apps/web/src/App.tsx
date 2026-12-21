@@ -1,14 +1,13 @@
 import type { UserDto } from '@orbit/contracts';
-import { Flex, Spin, Typography } from 'antd';
 import { useEffect, useState } from 'react';
 
 import { api } from './api';
-import { AppShell } from './components/AppShell';
-import { SkipLink } from './components/SkipLink';
-import { LoginPage } from './pages/LoginPage';
-import { ProjectPage } from './pages/ProjectPage';
-import { ProjectsPage } from './pages/ProjectsPage';
-import { RunPage } from './pages/RunPage';
+import { AppShell } from './components/AppShell.tsx';
+import { SkipLink } from './components/SkipLink.tsx';
+import { LoginPage } from './pages/LoginPage.tsx';
+import { ProjectPage } from './pages/ProjectPage.tsx';
+import { ProjectsPage } from './pages/ProjectsPage.tsx';
+import { RunPage } from './pages/RunPage.tsx';
 import { navigate, useRoute } from './router';
 
 export function App() {
@@ -30,10 +29,12 @@ export function App() {
 
   if (user === undefined)
     return (
-      <Flex align="center" justify="center" gap="middle" style={{ minHeight: '100dvh' }} role="status" aria-live="polite">
-        <Spin size="large" />
-        <Typography.Text>Checking your session…</Typography.Text>
-      </Flex>
+      <div className="grid min-h-dvh place-items-center bg-background" role="status" aria-live="polite">
+        <div className="flex items-center gap-3 text-sm text-muted-foreground">
+          <span aria-hidden className="size-5 animate-spin rounded-full border-2 border-muted-foreground/30 border-t-brand" />
+          Checking your session…
+        </div>
+      </div>
     );
   if (user === null) return <LoginPage onLogin={setUser} />;
 

@@ -1,33 +1,21 @@
 import type { RunEventDto, RunTransitionDto } from '@orbit/contracts';
-import { ReloadOutlined } from '@ant-design/icons';
-import {
-  Alert,
-  App as AntApp,
-  Badge,
-  Button,
-  Card,
-  Checkbox,
-  Descriptions,
-  Empty,
-  Flex,
-  Result,
-  Row,
-  Col,
-  Skeleton,
-  Statistic,
-  Steps,
-  Timeline,
-  Typography,
-  theme as antdTheme,
-} from 'antd';
+import { AlertTriangle, Check, GitCommitHorizontal, History, RefreshCw, ShieldCheck, Stamp, X } from 'lucide-react';
 import { useState } from 'react';
 
 import { api, errorMessage } from '../api';
-import { DiffView } from '../components/DiffView';
-import { EventTimeline } from '../components/EventTimeline';
-import { StatusBadge } from '../components/StatusBadge';
+import { DiffView } from '../components/DiffView.tsx';
+import { EventTimeline } from '../components/EventTimeline.tsx';
+import { StatusBadge } from '../components/StatusBadge.tsx';
+import { StatTile } from '../components/PageHeader.tsx';
 import { formatDate, shortSha } from '../format';
+import { cn } from '../lib/utils.ts';
 import { useRunFeed, type ConnectionState } from '../use-run-feed';
+import { Alert, AlertDescription, AlertTitle } from '../components/ui/alert.tsx';
+import { Badge } from '../components/ui/badge.tsx';
+import { Button } from '../components/ui/button.tsx';
+import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card.tsx';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../components/ui/dialog.tsx';
+import { Skeleton } from '../components/ui/skeleton.tsx';
 
 const connectionLabels: Record<ConnectionState, string> = {
   connecting: 'Connecting to live updates…',
@@ -37,18 +25,21 @@ const connectionLabels: Record<ConnectionState, string> = {
   ended: 'Run finished, updates stopped',
 };
 
-const connectionBadge: Record<ConnectionState, 'success' | 'processing' | 'default' | 'error' | 'warning'> = {
-  connecting: 'processing',
+const connectionTone: Record<ConnectionState, 'neutral' | 'progress' | 'success' | 'warning' | 'danger'> = {
+  connecting: 'progress',
   live: 'success',
   reconnecting: 'warning',
-  paused: 'default',
-  ended: 'default',
+  paused: 'neutral',
+  ended: 'neutral',
 };
 
 function ConnectionStatus({ connection }: { connection: ConnectionState }) {
   return (
-    <span className="connection">
-      <Badge status={connectionBadge[connection]} text={connectionLabels[connection]} />
+    <span className="connection inline-flex items-center gap-1.5 text-sm text-muted-foreground">
+      <Badge variant={connectionTone[connection]} className="gap-1.5">
+        <span aria-hidden className={cn('size-1.5 rounded-full', connection === 'live' ? 'bg-emerald-600 dark:bg-emerald-300' : 'bg-current')} />
+        {connectionLabels[connection]}
+      </Badge>
     </span>
   );
 }
@@ -64,30 +55,47 @@ function retryEvent(events: RunEventDto[]): RunEventDto | undefined {
   return [...events].reverse().find((event) => event.type === 'run.retry' || event.type === 'run.failed');
 }
 
+function ReadyStep({ done, active, label }: { done: boolean; active: boolean; label: string }) {
+  return (
+    <li className={cn('flex items-center gap-2 text-sm', done ? 'text-foreground' : active ? 'font-medium text-brand' : 'text-muted-foreground')}>
+      <span
+        aria-hidden
+        className={cn(
+          'grid size-4 shrink-0 place-items-center rounded-full border',
+          done ? 'border-brand bg-brand text-brand-foreground' : active ? 'border-brand text-brand' : 'border-border',
+        )}
+      >
+        {done ? <Check className="size-2.5" strokeWidth={3} /> : <span className="size-1.5 rounded-full bg-current" />}
+      </span>
+      {label}
+    </li>
+  );
+}
+
 export function RunPage({ runId, currentUserId }: { runId: string; currentUserId: string }) {
-  const { token } = antdTheme.useToken();
-  const { message } = AntApp.useApp();
   const feed = useRunFeed(runId);
   const [pending, setPending] = useState<'approve' | 'merge' | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [mergeAcknowledged, setMergeAcknowledged] = useState(false);
+  const [mergeOpen, setMergeOpen] = useState(false);
 
   const run = feed.run;
   const evidence = feed.evidence;
 
-  async function act(kind: 'approve' | 'merge'): Promise<void> {
-    if (!run?.commitSha) return;
+  async function act(kind: 'approve' | 'merge'): Promise<boolean> {
+    if (!run?.commitSha) return false;
     setPending(kind);
     setActionError(null);
     try {
       if (kind === 'approve') await api.approve(runId, run.commitSha);
       else await api.merge(runId, run.commitSha);
-      message.success(kind === 'approve' ? 'Approval recorded.' : 'Merge requested.');
       setMergeAcknowledged(false);
       feed.refresh();
+      return true;
     } catch (cause) {
       setActionError(errorMessage(cause));
       feed.refresh();
+      return false;
     } finally {
       setPending(null);
     }
@@ -95,38 +103,41 @@ export function RunPage({ runId, currentUserId }: { runId: string; currentUserId
 
   if (!run) {
     return (
-      <section aria-labelledby="run-title">
-        <Typography.Title level={1} id="run-title">
+      <section aria-labelledby="run-title" className="grid gap-4">
+        <h1 id="run-title" className="text-2xl font-semibold tracking-tight">
           Run
-        </Typography.Title>
+        </h1>
         {feed.accessDenied ? (
-          <Result
-            status="403"
-            title="You do not have access to this run"
-            subTitle="Ask a project owner for access, or open a project you belong to."
-            extra={
-              <Button type="primary" href="#/projects">
-                Back to projects
+          <Card>
+            <CardContent className="grid place-items-center gap-3 py-10 text-center">
+              <span aria-hidden className="grid size-12 place-items-center rounded-full bg-muted text-muted-foreground">
+                <X className="size-5" />
+              </span>
+              <div>
+                <h2 className="text-lg font-semibold">You do not have access to this run</h2>
+                <p className="mt-1 text-sm text-muted-foreground">Ask a project owner for access, or open a project you belong to.</p>
+              </div>
+              <Button asChild>
+                <a href="#/projects">Back to projects</a>
               </Button>
-            }
-          />
+            </CardContent>
+          </Card>
         ) : feed.error ? (
-          <Alert
-            type="error"
-            showIcon
-            title={feed.error}
-            action={
-              <Button size="small" icon={<ReloadOutlined />} onClick={feed.refresh}>
+          <Alert variant="error">
+            <AlertTitle className="flex flex-wrap items-center justify-between gap-2">
+              <span>{feed.error}</span>
+              <Button variant="outline" size="sm" onClick={feed.refresh}>
+                <RefreshCw aria-hidden />
                 Try again
               </Button>
-            }
-          />
+            </AlertTitle>
+          </Alert>
         ) : (
           <Card role="status" aria-live="polite">
-            <Flex align="center" gap="middle">
-              <Skeleton.Button active />
-              <Typography.Text>Loading run evidence…</Typography.Text>
-            </Flex>
+            <CardContent className="flex items-center gap-3 py-6">
+              <Skeleton className="size-9 rounded-md" />
+              <span className="text-sm text-muted-foreground">Loading run evidence…</span>
+            </CardContent>
           </Card>
         )}
       </section>
@@ -160,306 +171,362 @@ export function RunPage({ runId, currentUserId }: { runId: string; currentUserId
   const totalGates = evidence?.gates.length ?? 0;
 
   // Readiness is derived from the same facts the action buttons use, so the
-  // stepper can never claim an approval is possible when it is not.
+  // meter can never claim an approval is possible when it is not.
   const readiness = run.status === 'MERGED' ? 4 : !gatesPassed ? 0 : !reviewApproved ? 1 : !run.humanApproval ? 2 : 3;
-  const stepStatus = (index: number): 'finish' | 'process' | 'wait' | 'error' => {
-    if (index < readiness) return 'finish';
-    if (index > readiness) return 'wait';
-    return run.status === 'FAILED' ? 'error' : 'process';
-  };
 
   return (
-    <section aria-labelledby="run-title">
-      <a href={`#/projects/${run.projectId}`}>← Back to project</a>
-      <Typography.Title level={1} id="run-title">
-        Run <Typography.Text code>{run.id.slice(0, 8)}</Typography.Text>
-      </Typography.Title>
-      <Flex className="run-meta" align="center" gap="small" wrap style={{ marginBottom: token.margin }}>
-        <StatusBadge status={run.status} />
-        <Typography.Text type="secondary">{run.branchName}</Typography.Text>
-        <Typography.Text type="secondary">
-          attempt {run.attempt} of {run.maxAttempts}
-        </Typography.Text>
-        <Typography.Text type="secondary">updated {formatDate(run.updatedAt)}</Typography.Text>
-        <ConnectionStatus connection={feed.connection} />
-      </Flex>
-      <p className="sr-only" role="status" aria-live="polite">
-        {lastStatus}
-      </p>
+    <section aria-labelledby="run-title" className="grid grid-cols-1 gap-5">
+      <div>
+        <a
+          href={`#/projects/${run.projectId}`}
+          className="inline-flex items-center gap-1 text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/45"
+        >
+          ← Back to project
+        </a>
+      </div>
 
-      <Row gutter={[token.margin, token.margin]} style={{ marginBottom: token.margin }}>
-        <Col xs={24} sm={8}>
-          <Card style={{ height: '100%' }}>
-            <Statistic title="Attempt" value={run.attempt} suffix={`of ${run.maxAttempts}`} />
-          </Card>
-        </Col>
-        <Col xs={24} sm={8}>
-          <Card style={{ height: '100%' }}>
-            <Statistic title="Quality gates" value={passedGates} suffix={`of ${totalGates} passed`} />
-          </Card>
-        </Col>
-        <Col xs={24} sm={8}>
-          <Card style={{ height: '100%' }}>
-            <Statistic title="Independent review" value={run.reviewStatus} styles={{ content: { textTransform: 'capitalize' } }} />
-          </Card>
-        </Col>
-      </Row>
+      <div className="grid grid-cols-1 gap-3">
+        <h1 id="run-title" className="flex flex-wrap items-center gap-2 text-2xl font-semibold tracking-tight">
+          Run <code className="rounded bg-muted px-2 py-0.5 font-mono text-base font-medium">{run.id.slice(0, 8)}</code>
+        </h1>
+        <div className="run-meta flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+          <StatusBadge status={run.status} />
+          <span>{run.branchName}</span>
+          <span aria-hidden>·</span>
+          <span>
+            attempt {run.attempt} of {run.maxAttempts}
+          </span>
+          <span aria-hidden>·</span>
+          <span>updated {formatDate(run.updatedAt)}</span>
+          <ConnectionStatus connection={feed.connection} />
+        </div>
+        <p className="sr-only" role="status" aria-live="polite">
+          {lastStatus}
+        </p>
+      </div>
+
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <StatTile label="Attempt" value={`${run.attempt} of ${run.maxAttempts}`} />
+        <StatTile label="Quality gates" value={`${passedGates} of ${totalGates} passed`} />
+        <StatTile label="Independent review" value={<span className="capitalize">{run.reviewStatus}</span>} />
+      </div>
 
       {feed.connection === 'reconnecting' && (
-        <Alert
-          type="warning"
-          showIcon
-          title={`Live updates are reconnecting: ${feed.error ?? 'the API did not answer.'} The last known state stays visible.`}
-          style={{ marginBottom: token.margin }}
-          action={
-            <Button size="small" icon={<ReloadOutlined />} onClick={feed.refresh}>
+        <Alert variant="warning">
+          <AlertTriangle aria-hidden />
+          <AlertTitle className="flex flex-wrap items-center justify-between gap-2">
+            <span>Live updates are reconnecting: {feed.error ?? 'the API did not answer.'} The last known state stays visible.</span>
+            <Button variant="outline" size="sm" onClick={feed.refresh}>
+              <RefreshCw aria-hidden />
               Retry now
             </Button>
-          }
-        />
+          </AlertTitle>
+        </Alert>
       )}
       {feed.accessDenied && (
-        <Alert
-          type="error"
-          showIcon
-          title="This run is no longer available to your account."
-          action={
-            <Button size="small" href="#/projects">
-              Back to projects
+        <Alert variant="error">
+          <AlertTitle className="flex flex-wrap items-center justify-between gap-2">
+            <span>This run is no longer available to your account.</span>
+            <Button variant="outline" size="sm" asChild>
+              <a href="#/projects">Back to projects</a>
             </Button>
-          }
-          style={{ marginBottom: token.margin }}
-        />
+          </AlertTitle>
+        </Alert>
       )}
-      {actionError && <Alert type="error" showIcon title={actionError} style={{ marginBottom: token.margin }} />}
-      {run.error && <Alert type="error" showIcon title={`Run error: ${run.error}`} style={{ marginBottom: token.margin }} />}
+      {actionError && (
+        <Alert variant="error">
+          <AlertTitle>{actionError}</AlertTitle>
+        </Alert>
+      )}
+      {run.error && (
+        <Alert variant="error">
+          <AlertTitle>Run error: {run.error}</AlertTitle>
+        </Alert>
+      )}
 
       {(retry || run.attempt > 1) && (
-        <Alert
-          type="info"
-          showIcon
-          title={`${run.status === 'FAILED' ? 'Retries are exhausted for this run.' : 'This run was retried.'} Attempt ${run.attempt} of ${run.maxAttempts}.`}
-          description={retry?.payload.message ? String(retry.payload.message) : undefined}
-          style={{ marginBottom: token.margin }}
-        />
+        <Alert variant="info">
+          <History aria-hidden />
+          <AlertTitle>
+            {run.status === 'FAILED' ? 'Retries are exhausted for this run.' : 'This run was retried.'} Attempt {run.attempt} of {run.maxAttempts}.
+          </AlertTitle>
+          {retry?.payload.message ? <AlertDescription>{String(retry.payload.message)}</AlertDescription> : null}
+        </Alert>
       )}
 
-      <Card
-        title={
-          <Typography.Title level={2} style={{ margin: 0 }}>
-            Approval and merge
-          </Typography.Title>
-        }
-        style={{ marginBottom: token.margin }}
-      >
-        <Descriptions
-          column={{ xs: 1, sm: 1, md: 2 }}
-          items={[
-            {
-              key: 'commit',
-              label: 'Proposed commit',
-              children: (
-                <Typography.Text code title={run.commitSha ?? 'Not recorded'}>
+      <Card>
+        <CardHeader className="border-b border-border pb-4">
+          <CardTitle>
+            <h2 className="flex items-center gap-2 text-base font-semibold">
+              <Stamp aria-hidden className="size-4 text-brand" />
+              Approval and merge
+            </h2>
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="grid grid-cols-1 gap-4 pt-4">
+          <dl className="grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
+            <div>
+              <dt className="text-xs text-muted-foreground">Proposed commit</dt>
+              <dd className="mt-0.5">
+                <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs" title={run.commitSha ?? 'Not recorded'}>
                   {shortSha(run.commitSha)}
-                </Typography.Text>
-              ),
-            },
-            {
-              key: 'base',
-              label: 'Reviewed base',
-              children: (
-                <Typography.Text code title={run.baseCommitSha ?? 'Not recorded'}>
+                </code>
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted-foreground">Reviewed base</dt>
+              <dd className="mt-0.5">
+                <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs" title={run.baseCommitSha ?? 'Not recorded'}>
                   {shortSha(run.baseCommitSha)}
-                </Typography.Text>
-              ),
-            },
-            {
-              key: 'merged',
-              label: 'Merged commit',
-              children: (
-                <Typography.Text code title={run.mergedCommitSha ?? 'Not recorded'}>
+                </code>
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted-foreground">Merged commit</dt>
+              <dd className="mt-0.5">
+                <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs" title={run.mergedCommitSha ?? 'Not recorded'}>
                   {shortSha(run.mergedCommitSha)}
-                </Typography.Text>
-              ),
-            },
-            { key: 'gates', label: 'Quality gates', children: gatesPassed ? 'all passed' : 'not all passed' },
-            { key: 'review', label: 'Independent review', children: run.reviewStatus },
-            {
-              key: 'human',
-              label: 'Human approval',
-              children: run.humanApproval ? `${run.humanApproval.userId.slice(0, 8)} at ${formatDate(run.humanApproval.approvedAt)}` : 'none yet',
-            },
-          ]}
-        />
+                </code>
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted-foreground">Quality gates</dt>
+              <dd className="mt-0.5">{gatesPassed ? 'all passed' : 'not all passed'}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted-foreground">Independent review</dt>
+              <dd className="mt-0.5">{run.reviewStatus}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted-foreground">Human approval</dt>
+              <dd className="mt-0.5">
+                {run.humanApproval ? `${run.humanApproval.userId.slice(0, 8)} at ${formatDate(run.humanApproval.approvedAt)}` : 'none yet'}
+              </dd>
+            </div>
+          </dl>
 
-        <Steps
-          size="small"
-          type="dot"
-          aria-label="Approval readiness"
-          style={{ marginBottom: token.margin }}
-          items={[
-            { title: 'Gates passed', status: stepStatus(0) },
-            { title: 'Review approved', status: stepStatus(1) },
-            { title: 'Human approval', status: stepStatus(2) },
-            { title: 'Merge and push', status: stepStatus(3) },
-          ]}
-        />
+          <div role="group" aria-label="Approval readiness" className="grid grid-cols-1 gap-2">
+            <div className="tick-meter" aria-hidden>
+              {[0, 1, 2, 3].map((index) => (
+                <span key={index} data-on={index < readiness} />
+              ))}
+            </div>
+            <ol className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+              <ReadyStep done={readiness > 0} active={readiness === 0} label="Gates passed" />
+              <ReadyStep done={readiness > 1} active={readiness === 1} label="Review approved" />
+              <ReadyStep done={readiness > 2} active={readiness === 2} label="Human approval" />
+              <ReadyStep done={readiness > 3} active={readiness === 3} label="Merge and push" />
+            </ol>
+          </div>
 
-        <Alert
-          type="info"
-          showIcon
-          style={{ marginBottom: token.margin }}
-          title={
-            <>
+          <Alert variant="info">
+            <ShieldCheck aria-hidden />
+            <AlertDescription>
               <strong>What approval does:</strong> it records your user id against exactly commit {shortSha(run.commitSha)}. It does not merge or push anything.{' '}
               <strong>What merge does:</strong> it is a separate action available only to the approving user, re-checks the reviewed base and the proposed
               commit, then pushes that exact commit to the project default branch. If the branch or base changed, the approval is stale and the merge is
               refused. Review the exact diff below first.
-            </>
-          }
-        />
+            </AlertDescription>
+          </Alert>
 
-        {blockers.length > 0 && (
-          <Alert
-            type="warning"
-            showIcon
-            title="Before you can approve or merge"
-            description={
-              <ul className="blockers" id="approval-blockers">
-                {blockers.map((blocker) => (
-                  <li key={blocker}>{blocker}</li>
-                ))}
-              </ul>
-            }
-            style={{ marginBottom: token.margin }}
-          />
-        )}
-
-        <Flex gap="small" wrap>
-          <Button
-            type="primary"
-            onClick={() => void act('approve')}
-            disabled={!canApprove || pending !== null}
-            loading={pending === 'approve'}
-            aria-describedby={blockers.length > 0 ? 'approval-blockers' : undefined}
-          >
-            Approve commit {shortSha(run.commitSha)}
-          </Button>
-          {approvedByMe && (
-            <Button
-              type="primary"
-              danger
-              onClick={() => void act('merge')}
-              disabled={!canMerge || !mergeAcknowledged || pending !== null}
-              loading={pending === 'merge'}
-            >
-              Merge and push approved commit
-            </Button>
+          {blockers.length > 0 && (
+            <Alert variant="warning">
+              <AlertTriangle aria-hidden />
+              <AlertTitle>Before you can approve or merge</AlertTitle>
+              <AlertDescription>
+                <ul className="blockers mt-1 grid list-disc gap-0.5 pl-5" id="approval-blockers">
+                  {blockers.map((blocker) => (
+                    <li key={blocker}>{blocker}</li>
+                  ))}
+                </ul>
+              </AlertDescription>
+            </Alert>
           )}
-        </Flex>
 
-        {approvedByMe && canMerge && (
-          <Checkbox checked={mergeAcknowledged} onChange={(event) => setMergeAcknowledged(event.target.checked)} style={{ marginTop: token.margin }}>
-            I understand merging pushes this exact commit to the project default branch and cannot be undone from Orbit.
-          </Checkbox>
-        )}
+          <div className="flex flex-wrap gap-2">
+            <Button
+              onClick={() => void act('approve')}
+              disabled={!canApprove || pending !== null}
+              aria-busy={pending === 'approve'}
+              aria-describedby={blockers.length > 0 ? 'approval-blockers' : undefined}
+            >
+              <Stamp aria-hidden />
+              Approve commit {shortSha(run.commitSha)}
+            </Button>
+            {approvedByMe && (
+              <Button variant="destructive" onClick={() => setMergeOpen(true)} disabled={!canMerge || pending !== null} aria-busy={pending === 'merge'}>
+                <GitCommitHorizontal aria-hidden />
+                Merge and push approved commit
+              </Button>
+            )}
+          </div>
+        </CardContent>
       </Card>
 
-      <Row gutter={[token.margin, token.margin]} style={{ marginBottom: token.margin }}>
-        <Col xs={24} xl={12}>
-          <Card
-            title={
-              <Typography.Title level={2} style={{ margin: 0 }}>
-                Quality gates
-              </Typography.Title>
-            }
-            style={{ height: '100%' }}
-          >
+      <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
+        <Card>
+          <CardHeader className="border-b border-border pb-4">
+            <CardTitle>
+              <h2 className="text-base font-semibold">Quality gates</h2>
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="pt-4">
             {evidence === null || evidence.gates.length === 0 ? (
-              <Typography.Text type="secondary">No gate results have been recorded yet.</Typography.Text>
+              <p className="text-sm text-muted-foreground">No gate results have been recorded yet.</p>
             ) : (
-              <ul className="gate-list">
+              <ul className="gate-list flex list-none flex-col gap-4 p-0">
                 {evidence.gates.map((gate) => (
                   <li key={gate.id}>
-                    <Flex className="gate-head" align="center" justify="space-between" gap="small" wrap>
-                      <Typography.Text code>{gate.id}</Typography.Text>
+                    <div className="gate-head mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                      <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">{gate.id}</code>
                       <StatusBadge status={gate.status} />
-                    </Flex>
-                    <pre className="payload">{gate.output || 'No output.'}</pre>
+                    </div>
+                    <pre className="payload" tabIndex={0}>
+                      {gate.output || 'No output.'}
+                    </pre>
                   </li>
                 ))}
               </ul>
             )}
-          </Card>
-        </Col>
+          </CardContent>
+        </Card>
 
-        <Col xs={24} xl={12}>
-          <Card
-            title={
-              <Typography.Title level={2} style={{ margin: 0 }}>
-                Review evidence
-              </Typography.Title>
-            }
-            style={{ height: '100%' }}
-          >
-            <Flex align="center" gap="small" wrap>
+        <Card>
+          <CardHeader className="border-b border-border pb-4">
+            <CardTitle>
+              <h2 className="text-base font-semibold">Review evidence</h2>
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="pt-4">
+            <div className="flex flex-wrap items-center gap-2">
               <StatusBadge status={evidence?.review.status ?? run.reviewStatus} />
-              <Typography.Text type="secondary">by {evidence?.review.reviewer ?? 'orbit-independent-reviewer-v1'}</Typography.Text>
-            </Flex>
-            <Typography.Paragraph style={{ marginTop: token.marginXS }}>{evidence?.review.summary || 'No review summary recorded.'}</Typography.Paragraph>
-          </Card>
-        </Col>
-      </Row>
+              <span className="text-sm text-muted-foreground">by {evidence?.review.reviewer ?? 'orbit-independent-reviewer-v1'}</span>
+            </div>
+            <p className="mt-2 text-sm">{evidence?.review.summary || 'No review summary recorded.'}</p>
+          </CardContent>
+        </Card>
+      </div>
 
-      <Card
-        title={
-          <Typography.Title level={2} style={{ margin: 0 }}>
-            Exact proposed diff
-          </Typography.Title>
-        }
-        style={{ marginBottom: token.margin }}
-      >
-        <Typography.Text code style={{ display: 'block', marginBottom: token.marginXS }}>
-          {evidence?.diffStat || 'No diff stat captured.'}
-        </Typography.Text>
-        <DiffView diff={evidence?.diff ?? ''} />
+      <Card>
+        <CardHeader className="border-b border-border pb-4">
+          <CardTitle>
+            <h2 className="text-base font-semibold">Exact proposed diff</h2>
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="pt-4">
+          <code className="mb-2 block rounded bg-muted px-1.5 py-0.5 font-mono text-xs">{evidence?.diffStat || 'No diff stat captured.'}</code>
+          <DiffView diff={evidence?.diff ?? ''} />
+        </CardContent>
       </Card>
 
-      <Card
-        title={
-          <Typography.Title level={2} style={{ margin: 0 }}>
-            Run history
-          </Typography.Title>
-        }
-        style={{ marginBottom: token.margin }}
-      >
-        {feed.transitions.length === 0 ? (
-          <Empty description="No status transitions have been recorded yet." />
-        ) : (
-          <Timeline
-            items={feed.transitions.map((transition, index) => ({
-              key: `${transition.createdAt}-${index}`,
-              children: (
-                <div>
-                  <Flex className="gate-head" align="center" justify="space-between" gap="small" wrap>
-                    <span>
-                      <Typography.Text type="secondary">{transition.fromStatus ?? 'start'}</Typography.Text>
+      <Card>
+        <CardHeader className="border-b border-border pb-4">
+          <CardTitle>
+            <h2 className="text-base font-semibold">Run history</h2>
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="pt-4">
+          {feed.transitions.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No status transitions have been recorded yet.</p>
+          ) : (
+            <ol className="transition-list m-0 flex list-none flex-col gap-4 p-0">
+              {feed.transitions.map((transition, index) => (
+                <li key={`${transition.createdAt}-${index}`} className="relative border-l-2 border-border pl-4">
+                  <span aria-hidden className="absolute top-1 -left-[5px] size-2 rounded-full bg-brand" />
+                  <div className="gate-head flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-sm">
+                      <span className="text-muted-foreground">{transition.fromStatus ?? 'start'}</span>
                       {' → '}
-                      <Typography.Text strong>{transition.toStatus}</Typography.Text>
+                      <strong className="font-semibold">{transition.toStatus}</strong>
                     </span>
-                    <Typography.Text type="secondary">{formatDate(transition.createdAt)}</Typography.Text>
-                  </Flex>
-                  <Typography.Text type="secondary">
+                    <span className="text-xs text-muted-foreground">{formatDate(transition.createdAt)}</span>
+                  </div>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
                     {transition.cause} · attempt {transition.attempt} · {transitionSummary(transition)}
-                  </Typography.Text>
-                </div>
-              ),
-            }))}
-          />
-        )}
+                  </p>
+                </li>
+              ))}
+            </ol>
+          )}
+        </CardContent>
       </Card>
 
       <EventTimeline events={feed.events} />
+
+      <Dialog
+        open={mergeOpen}
+        onOpenChange={(open) => {
+          setMergeOpen(open);
+          if (!open) setMergeAcknowledged(false);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Merge this commit?</DialogTitle>
+            <DialogDescription>
+              This pushes commit {shortSha(run.commitSha)} to the default branch of this project. It cannot be undone from Orbit.
+            </DialogDescription>
+          </DialogHeader>
+          <dl className="grid grid-cols-1 gap-2 rounded-lg border border-border bg-muted/40 p-3 text-sm">
+            <div className="flex items-center justify-between gap-3">
+              <dt className="text-muted-foreground">Proposed commit</dt>
+              <dd>
+                <code className="font-mono text-xs">{shortSha(run.commitSha)}</code>
+              </dd>
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <dt className="text-muted-foreground">Reviewed base</dt>
+              <dd>
+                <code className="font-mono text-xs">{shortSha(run.baseCommitSha)}</code>
+              </dd>
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <dt className="text-muted-foreground">Branch</dt>
+              <dd className="font-mono text-xs">{run.branchName}</dd>
+            </div>
+          </dl>
+          {mergeBlockers.length > 0 && (
+            <Alert variant="warning">
+              <AlertTriangle aria-hidden />
+              <AlertTitle>Merge is currently blocked</AlertTitle>
+              <AlertDescription>
+                <ul className="mt-1 grid list-disc gap-0.5 pl-5">
+                  {mergeBlockers.map((blocker) => (
+                    <li key={blocker}>{blocker}</li>
+                  ))}
+                </ul>
+              </AlertDescription>
+            </Alert>
+          )}
+          <label className="flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="mt-0.5 size-4 rounded border-input accent-[var(--brand)]"
+              checked={mergeAcknowledged}
+              onChange={(event) => setMergeAcknowledged(event.target.checked)}
+            />
+            <span>I understand merging pushes this exact commit to the project default branch and cannot be undone from Orbit.</span>
+          </label>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setMergeOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={!mergeAcknowledged || pending !== null}
+              aria-busy={pending === 'merge'}
+              onClick={() => {
+                void act('merge').then((ok) => {
+                  if (ok) setMergeOpen(false);
+                });
+              }}
+            >
+              <GitCommitHorizontal aria-hidden />
+              {pending === 'merge' ? 'Merging…' : 'Confirm merge'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </section>
   );
 }

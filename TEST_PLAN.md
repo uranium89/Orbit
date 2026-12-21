@@ -804,3 +804,46 @@ Real-artifact evidence:
   moderated usability session, and the whole `npm run verify` aggregate. They need a production
   profile, a packaged desktop build or a fresh release stack; the UI change touches none of their
   runtime code, and CI runs the aggregate gate.
+
+## Issue #56: replace the web UI with Tailwind CSS v4 + shadcn/ui
+
+Scope: `apps/web` only. Ant Design 6 and `@ant-design/icons` are removed and the presentation layer is
+rebuilt from owned shadcn-style components on Radix primitives, compiled Tailwind CSS v4 and a
+class-based light/dark/system theme. Routes, the API client, `use-run-feed`, contracts, authorization
+and the human-approval merge policy are unchanged.
+
+| #   | Type              | Status | Command or artifact                                            | Reason                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| --- | ----------------- | ------ | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Unit tests        | run    | `npm run test:unit`                                            | 17 files / 129 tests pass, including `tests/unit/web-csp.spec.ts`: both nginx configs stay identical, `script-src 'self'`, and the style relaxation does not leak into scripts.                                                                                                                                                                                                                                                          |
+| 4   | Contract tests    | run    | `npm run test:contract`                                        | 5 files / 36 tests pass; no DTO, OpenAPI, `fa` adapter or `.orbit.yml` contract changed.                                                                                                                                                                                                                                                                                                                                                 |
+| 6   | Regression tests  | run    | `npx vitest run tests/domain/run-policy.spec.ts`               | The fail-closed merge policy is untouched and green.                                                                                                                                                                                                                                                                                                                                                                                     |
+| 8   | Fuzz tests        | run    | `npm run test:fuzz`                                            | 3 files / 6 tests pass; no parser changed.                                                                                                                                                                                                                                                                                                                                                                                               |
+| 9   | Property tests    | run    | `npm run test:property`                                        | 3 files / 13 tests pass; no state-machine or redaction invariant changed.                                                                                                                                                                                                                                                                                                                                                                |
+| 12  | Static analysis   | run    | `npm run typecheck`                                            | Strict TypeScript passes across the new typed UI primitives and pages.                                                                                                                                                                                                                                                                                                                                                                   |
+| 13  | Lint/formatting   | run    | `npm run lint`; `npm run format:check`                         | ESLint reports 0 errors (2 fast-refresh warnings for exported cva variant helpers) and Prettier is clean.                                                                                                                                                                                                                                                                                                                                |
+| 18  | UI/UX tests       | run    | `npm run test:ui`; `npm run test:a11y`                         | 12 passed / 2 opt-in screenshot tests skipped on Chromium desktop + Pixel 7. Covers sidebar collapse, mobile sheet focus return, palette keyboard-only navigation and empty state, theme persistence/system following, computed Tailwind styles with no CSP console errors, axe in light and dark, no horizontal overflow, and the full login -> dispatch -> live run -> gates/review -> exact diff -> human approval -> merge workflow. |
+| 19  | Penetration tests | run    | `npm run test:security`; `tests/ui/security.spec.ts`           | 6 files / 21 tests pass against PostgreSQL testcontainers; stored project/story/palette payloads stay inert text in the browser on both viewports.                                                                                                                                                                                                                                                                                       |
+| 20  | Threat modeling   | run    | Design `securityReview`; `git diff --check`; secret inspection | No backend or authorization change and no new network origin. Agent/user text remains React text nodes (no `dangerouslySetInnerHTML`); Radix owns dialog/sheet/menu focus management; the theme preference stays a validated non-secret localStorage value. `script-src` is unchanged and the `style-src` reason is updated from AntD CSS-in-JS to Radix inline positioning (RR-11).                                                     |
+| 21  | Dependency audit  | run    | `npm audit --audit-level=high`                                 | 0 high/critical. New dependencies are Radix (MIT), Tailwind (MIT), lucide-react (ISC), cva (Apache-2.0), clsx (MIT) and tailwind-merge (MIT).                                                                                                                                                                                                                                                                                            |
+
+Contract-first check: `grep -rn "from 'antd'\|@ant-design" apps/web/src` reported 23 imports in 13 files
+before the change and 0 after; `grep -o "\.ant-[a-z-]*" apps/web/dist/assets/*.css` reports nothing in
+the built bundle.
+
+Real-artifact evidence:
+
+- `npm run typecheck`, `npm run lint`, `npm run format:check` and `npm run build -w @orbit/web` pass.
+- `npm run test:unit` 17/129, `npm run test:contract` 5/36, `npm run test:security` 6/21, `npm run test:fuzz`
+  3/6 and `npm run test:property` 3/13 pass.
+- Playwright desktop + Pixel 7: 12 passed, 2 opt-in screenshot tests skipped; axe light and dark have
+  no WCAG 2 A/AA violations.
+- `npm run verify:production-smoke` passes through the HTTPS ingress: Tailwind tokens and button/card
+  styles apply, no CSP console violations, `script-src 'self'` and the session cookie stay strict.
+- `npm run test:desktop:window` (Electron window over CDP) and `npm run test:desktop:bundled`
+  (packaged backend workflow: login -> project/story -> dispatch -> gates/review -> approval -> merge,
+  restart/upgrade preservation) pass.
+- Before/after screenshots for login, projects, project, run approval, palette and sheet in light and
+  dark (desktop + Pixel 7) are in the gitignored `reports/ui-redesign/{before,after}` directories and
+  were visually inspected.
+- Not run: `npm run test:mutation`, the aggregate `npm run verify`, a fresh electron-builder package
+  (the existing release artifacts predate this UI), and a moderated usability session.

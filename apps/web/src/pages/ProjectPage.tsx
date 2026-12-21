@@ -1,32 +1,21 @@
 import type { OrbitConfig, ProjectDto, RunDto, StoryDto } from '@orbit/contracts';
-import { BookOutlined, PlayCircleOutlined, PlusOutlined, ReloadOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
-import {
-  Alert,
-  Button,
-  Card,
-  Col,
-  Collapse,
-  Descriptions,
-  Empty,
-  Flex,
-  Form,
-  Input,
-  Listy,
-  Row,
-  Skeleton,
-  Statistic,
-  Tabs,
-  Tag,
-  Typography,
-  theme as antdTheme,
-  type InputRef,
-} from 'antd';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { BookOpen, ChevronDown, GitBranch, PlayCircle, Plus, RefreshCw, ShieldCheck } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 
 import { api, errorMessage } from '../api';
-import { StatusBadge } from '../components/StatusBadge';
+import { StatusBadge } from '../components/StatusBadge.tsx';
+import { EmptyState, PageHeader, StatTile } from '../components/PageHeader.tsx';
 import { formatDate, newIdempotencyKey, shortSha } from '../format';
 import { navigate } from '../router';
+import { Alert, AlertDescription, AlertTitle } from '../components/ui/alert.tsx';
+import { Badge } from '../components/ui/badge.tsx';
+import { Button } from '../components/ui/button.tsx';
+import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card.tsx';
+import { Input } from '../components/ui/input.tsx';
+import { Label } from '../components/ui/label.tsx';
+import { Skeleton } from '../components/ui/skeleton.tsx';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs.tsx';
+import { Textarea } from '../components/ui/textarea.tsx';
 
 interface StoryDraft {
   title: string;
@@ -34,12 +23,9 @@ interface StoryDraft {
   acceptanceCriteria: string;
 }
 
-const emptyDraft: StoryDraft = { title: '', description: '', acceptanceCriteria: '' };
-
 type ProjectTab = 'stories' | 'runs';
 
 export function ProjectPage({ projectId }: { projectId: string }) {
-  const { token } = antdTheme.useToken();
   const [project, setProject] = useState<ProjectDto | null>(null);
   const [stories, setStories] = useState<StoryDto[] | null>(null);
   const [runs, setRuns] = useState<RunDto[] | null>(null);
@@ -49,8 +35,7 @@ export function ProjectPage({ projectId }: { projectId: string }) {
   const [savingStory, setSavingStory] = useState(false);
   const [tab, setTab] = useState<ProjectTab>('stories');
   const dispatchKeys = useRef(new Map<string, string>());
-  const titleRef = useRef<InputRef>(null);
-  const [storyForm] = Form.useForm<StoryDraft>();
+  const titleRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
     try {
@@ -77,12 +62,20 @@ export function ProjectPage({ projectId }: { projectId: string }) {
     void load();
   }, [load]);
 
-  async function createStory(values: StoryDraft): Promise<void> {
+  async function createStory(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
+    const values: StoryDraft = {
+      title: String(form.get('title') ?? '').trim(),
+      description: String(form.get('description') ?? '').trim(),
+      acceptanceCriteria: String(form.get('acceptanceCriteria') ?? '').trim(),
+    };
     setSavingStory(true);
     setError(null);
     try {
       await api.createStory(projectId, values);
-      storyForm.resetFields();
+      formElement.reset();
       await load();
     } catch (cause) {
       setError(errorMessage(cause));
@@ -110,281 +103,251 @@ export function ProjectPage({ projectId }: { projectId: string }) {
   const latestRun = runs?.[0] ?? null;
 
   return (
-    <section aria-labelledby="project-title">
-      <a href="#/projects">← All projects</a>
-      <Flex align="start" justify="space-between" gap="middle" wrap style={{ marginTop: token.marginXS }}>
-        <div style={{ minWidth: 0 }}>
-          <Typography.Title level={1} id="project-title" style={{ marginBottom: token.marginXS }}>
-            {project?.name ?? 'Project'}
-          </Typography.Title>
-          <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
-            A story becomes a run. The worker isolates the change, runs the gates and leaves the evidence for you.
-          </Typography.Paragraph>
-        </div>
-        <Button
-          type="primary"
-          icon={<PlusOutlined />}
-          onClick={() => {
-            setTab('stories');
-            requestAnimationFrame(() => titleRef.current?.focus());
-          }}
+    <section aria-labelledby="project-title" className="grid grid-cols-1 gap-5">
+      <div>
+        <a
+          href="#/projects"
+          className="inline-flex items-center gap-1 text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/45"
         >
-          New story
-        </Button>
-      </Flex>
+          ← All projects
+        </a>
+      </div>
 
-      <Row gutter={[token.margin, token.margin]} style={{ marginTop: token.margin, marginBottom: token.margin }}>
-        <Col xs={24} sm={12} xl={6}>
-          <Card style={{ height: '100%' }}>
-            <Statistic title="Stories" value={stories?.length ?? 0} prefix={<BookOutlined />} loading={stories === null} />
-          </Card>
-        </Col>
-        <Col xs={24} sm={12} xl={6}>
-          <Card style={{ height: '100%' }}>
-            <Statistic title="Runs" value={runs?.length ?? 0} prefix={<PlayCircleOutlined />} loading={runs === null} />
-          </Card>
-        </Col>
-        <Col xs={24} sm={12} xl={6}>
-          <Card style={{ height: '100%' }}>
-            <Statistic title="Gates configured" value={gates?.length ?? 0} prefix={<SafetyCertificateOutlined />} loading={gates === null} />
-          </Card>
-        </Col>
-        <Col xs={24} sm={12} xl={6}>
-          <Card style={{ height: '100%' }}>
-            <Typography.Text type="secondary">Latest run</Typography.Text>
-            <div style={{ marginTop: token.marginXS }}>
-              {latestRun ? (
-                <Flex align="center" gap="small" wrap>
-                  <StatusBadge status={latestRun.status} />
-                  <Typography.Text type="secondary">{formatDate(latestRun.createdAt)}</Typography.Text>
-                </Flex>
-              ) : (
-                <Typography.Text type="secondary">No runs yet</Typography.Text>
-              )}
-            </div>
-          </Card>
-        </Col>
-      </Row>
-
-      <Card title="Project overview" size="small" style={{ marginBottom: token.margin }}>
-        <Descriptions
-          size="small"
-          column={{ xs: 1, sm: 1, md: 3 }}
-          items={[
-            { key: 'repository', label: 'Repository', children: project?.name ?? 'Loading…' },
-            { key: 'branch', label: 'Default branch', children: <Typography.Text code>{project?.defaultBranch ?? '…'}</Typography.Text> },
-            { key: 'created', label: 'Created', children: project ? formatDate(project.createdAt) : '…' },
-          ]}
-        />
-      </Card>
-
-      <Alert
-        type="info"
-        showIcon
-        title="Scaffold and gate expectations"
-        style={{ marginBottom: token.margin }}
-        description={
-          <>
-            <Typography.Paragraph style={{ marginBottom: token.marginXS }}>
-              Gates run from the reviewed base commit and cannot be changed by an agent run. Name the exact files to create or edit in the story.
-            </Typography.Paragraph>
-            {gates ? (
-              <ul className="gate-expectations" style={{ margin: 0, paddingLeft: token.padding }}>
-                {gates.map((gate) => (
-                  <li key={gate.id}>
-                    <Typography.Text code>{gate.id}</Typography.Text> {gate.command}
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <Typography.Paragraph type="secondary" style={{ marginBottom: token.marginXS }}>
-                No .orbit.yml gates are readable on the default branch.
-              </Typography.Paragraph>
-            )}
-            <Typography.Paragraph type="secondary" style={{ margin: `${token.marginXS}px 0 0` }}>
-              The default security gate reads agent.js, so a docs-only story fails it. A run that changes no file fails before gates or review.
-            </Typography.Paragraph>
-          </>
+      <PageHeader
+        title={<span id="project-title">{project?.name ?? 'Project'}</span>}
+        description="A story becomes a run. The worker isolates the change, runs the gates and leaves the evidence for you."
+        actions={
+          <Button
+            onClick={() => {
+              setTab('stories');
+              requestAnimationFrame(() => titleRef.current?.focus());
+            }}
+          >
+            <Plus aria-hidden />
+            New story
+          </Button>
         }
       />
 
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <StatTile label="Stories" value={stories?.length ?? '–'} icon={<BookOpen />} />
+        <StatTile label="Runs" value={runs?.length ?? '–'} icon={<PlayCircle />} />
+        <StatTile label="Gates configured" value={gates?.length ?? '–'} icon={<ShieldCheck />} />
+        <StatTile
+          label="Latest run"
+          value={latestRun ? <StatusBadge status={latestRun.status} /> : <span className="text-base font-normal text-muted-foreground">No runs yet</span>}
+          hint={latestRun ? formatDate(latestRun.createdAt) : undefined}
+        />
+      </div>
+
+      <Card>
+        <CardHeader className="border-b border-border pb-4">
+          <CardTitle>
+            <h2 className="text-base font-semibold">Project overview</h2>
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="grid grid-cols-1 gap-4 pt-4 sm:grid-cols-3">
+          <div className="min-w-0">
+            <div className="text-xs text-muted-foreground">Repository</div>
+            <div className="mt-1 truncate text-sm font-medium">{project?.name ?? 'Loading…'}</div>
+          </div>
+          <div className="min-w-0">
+            <div className="text-xs text-muted-foreground">Default branch</div>
+            <div className="mt-1 flex items-center gap-1.5 text-sm font-medium">
+              <GitBranch aria-hidden className="size-3.5 text-muted-foreground" />
+              <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">{project?.defaultBranch ?? '…'}</code>
+            </div>
+          </div>
+          <div className="min-w-0">
+            <div className="text-xs text-muted-foreground">Created</div>
+            <div className="mt-1 text-sm font-medium">{project ? formatDate(project.createdAt) : '…'}</div>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Alert variant="info">
+        <ShieldCheck aria-hidden />
+        <AlertTitle>Scaffold and gate expectations</AlertTitle>
+        <AlertDescription className="grid grid-cols-1 gap-2">
+          <p>Gates run from the reviewed base commit and cannot be changed by an agent run. Name the exact files to create or edit in the story.</p>
+          {gates ? (
+            <ul className="gate-expectations grid gap-1 pl-0">
+              {gates.map((gate) => (
+                <li key={gate.id} className="flex flex-wrap items-baseline gap-2">
+                  <code className="rounded bg-background/70 px-1.5 py-0.5 font-mono text-xs">{gate.id}</code>
+                  <span className="font-mono text-xs">{gate.command}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p>No .orbit.yml gates are readable on the default branch.</p>
+          )}
+          <p>The default security gate reads agent.js, so a docs-only story fails it. A run that changes no file fails before gates or review.</p>
+        </AlertDescription>
+      </Alert>
+
       {error && (
-        <Alert
-          type="error"
-          showIcon
-          title={error}
-          style={{ marginBottom: token.margin }}
-          action={
-            <Button size="small" icon={<ReloadOutlined />} onClick={() => void load()}>
+        <Alert variant="error">
+          <AlertTitle className="flex flex-wrap items-center justify-between gap-2">
+            <span>{error}</span>
+            <Button variant="outline" size="sm" onClick={() => void load()}>
+              <RefreshCw aria-hidden />
               Try again
             </Button>
-          }
-        />
+          </AlertTitle>
+        </Alert>
       )}
+
       <p className="sr-only" role="status" aria-live="polite">
         {pendingStory ? 'Dispatching a run…' : stories ? `${stories.length} stories and ${runs?.length ?? 0} runs loaded.` : 'Loading the project…'}
       </p>
 
-      <Tabs
-        activeKey={tab}
-        onChange={(key) => setTab(key as ProjectTab)}
-        items={[
-          {
-            key: 'stories',
-            label: 'Stories',
-            children: (
-              <div className="project-grid">
-                <Card
-                  title={
-                    <Typography.Title level={2} style={{ margin: 0 }}>
-                      Stories
-                    </Typography.Title>
-                  }
-                  extra={stories ? <Tag>{stories.length}</Tag> : undefined}
-                >
-                  {stories === null ? (
-                    <Skeleton active paragraph={{ rows: 3 }} title={false} />
-                  ) : stories.length === 0 ? (
-                    <Empty description="No stories yet. Write the first one beside this list." />
-                  ) : (
-                    <Listy
-                      items={stories}
-                      rowKey="id"
-                      itemRender={(story) => (
-                        <div className="story" style={{ padding: `${token.paddingSM}px 0` }}>
-                          <Flex align="center" justify="space-between" gap="small" wrap>
-                            <Typography.Title level={3} style={{ margin: 0 }}>
-                              {story.title}
-                            </Typography.Title>
-                            <Button
-                              icon={<PlayCircleOutlined />}
-                              onClick={() => void dispatch(story)}
-                              disabled={pendingStory !== null}
-                              loading={pendingStory === story.id}
-                            >
-                              Dispatch run
-                            </Button>
-                          </Flex>
-                          <Typography.Paragraph type="secondary" style={{ marginTop: token.marginXS }}>
-                            {story.description}
-                          </Typography.Paragraph>
-                          <Collapse
-                            ghost
-                            size="small"
-                            items={[{ key: 'refined', label: 'Refined story', children: <pre className="payload">{story.refinedStory}</pre> }]}
-                          />
-                        </div>
-                      )}
-                    />
-                  )}
-                </Card>
+      <Tabs value={tab} onValueChange={(value) => setTab(value as ProjectTab)}>
+        <TabsList aria-label="Project sections">
+          <TabsTrigger value="stories">Stories</TabsTrigger>
+          <TabsTrigger value="runs">Runs</TabsTrigger>
+        </TabsList>
 
-                <Card
-                  title={
-                    <Typography.Title level={2} style={{ margin: 0 }}>
-                      New story
-                    </Typography.Title>
-                  }
-                >
-                  <Form<StoryDraft> form={storyForm} layout="vertical" initialValues={emptyDraft} onFinish={(values) => void createStory(values)}>
-                    <Form.Item
-                      label="Title"
-                      name="title"
-                      rules={[
-                        { required: true, message: 'Enter a title.' },
-                        { min: 3, max: 160, message: 'Use 3 to 160 characters.' },
-                      ]}
-                    >
-                      <Input ref={titleRef} maxLength={160} />
-                    </Form.Item>
-                    <Form.Item
-                      label="Description"
-                      name="description"
-                      extra="Name the exact files or modules to create or edit, and the behavior you expect."
-                      rules={[
-                        { required: true, message: 'Describe the change.' },
-                        { min: 10, max: 10_000, message: 'Use 10 to 10000 characters.' },
-                      ]}
-                    >
-                      <Input.TextArea
-                        rows={4}
-                        maxLength={10_000}
-                        placeholder="Create agent.js exporting deliver(value) and agent.test.js covering it with node --test."
-                      />
-                    </Form.Item>
-                    <Form.Item
-                      label="Acceptance criteria"
-                      name="acceptanceCriteria"
-                      extra="Write criteria the project gates can verify, and say which artifacts must exist."
-                      rules={[
-                        { required: true, message: 'List the acceptance criteria.' },
-                        { min: 3, max: 10_000, message: 'Use 3 to 10000 characters.' },
-                      ]}
-                    >
-                      <Input.TextArea
-                        rows={3}
-                        maxLength={10_000}
-                        placeholder="agent.js exists, agent.test.js passes under node --test, and the security gate reads agent.js without error."
-                      />
-                    </Form.Item>
-                    <Button type="primary" htmlType="submit" icon={<PlusOutlined />} loading={savingStory}>
-                      Create story
-                    </Button>
-                  </Form>
-                </Card>
-              </div>
-            ),
-          },
-          {
-            key: 'runs',
-            label: 'Runs',
-            children: (
-              <Card
-                title={
-                  <Typography.Title level={2} style={{ margin: 0 }}>
-                    Runs
-                  </Typography.Title>
-                }
-                extra={runs ? <Tag>{runs.length}</Tag> : undefined}
-              >
-                {runs === null ? (
-                  <Skeleton active paragraph={{ rows: 3 }} title={false} />
-                ) : runs.length === 0 ? (
-                  <Empty description="No runs yet. Dispatch a story to start one." />
-                ) : (
-                  <div className="run-list">
-                    <Listy
-                      items={runs}
-                      rowKey="id"
-                      itemRender={(run) => (
-                        <div style={{ padding: `${token.paddingXS}px 0` }}>
-                          <a className="run-link" href={`#/runs/${run.id}`}>
-                            <Flex align="center" gap="small" wrap>
-                              <StatusBadge status={run.status} />
-                              <Typography.Text code>{shortSha(run.commitSha)}</Typography.Text>
-                              <Typography.Text type="secondary">{run.branchName}</Typography.Text>
-                              <Typography.Text type="secondary">
-                                attempt {run.attempt} of {run.maxAttempts}
-                              </Typography.Text>
-                              {run.error && <Tag color="error">retry or failure recorded</Tag>}
-                              <Typography.Text type="secondary">{formatDate(run.createdAt)}</Typography.Text>
-                            </Flex>
-                          </a>
-                          {run.error && (
-                            <Typography.Paragraph type="danger" style={{ margin: `${token.marginXS}px 0 0` }}>
-                              {run.error}
-                            </Typography.Paragraph>
-                          )}
-                        </div>
-                      )}
-                    />
+        <TabsContent value="stories">
+          <div className="project-grid">
+            <Card>
+              <CardHeader className="flex-row items-center justify-between border-b border-border pb-4">
+                <CardTitle>
+                  <h2 className="text-base font-semibold">Stories</h2>
+                </CardTitle>
+                {stories && <Badge variant="secondary">{stories.length}</Badge>}
+              </CardHeader>
+              <CardContent className="pt-1">
+                {stories === null ? (
+                  <div className="grid grid-cols-1 gap-2 py-2">
+                    <Skeleton className="h-16 w-full" />
+                    <Skeleton className="h-16 w-full" />
                   </div>
+                ) : stories.length === 0 ? (
+                  <EmptyState title="No stories yet." description="Write the first one beside this list." icon={<BookOpen />} />
+                ) : (
+                  <ul className="divide-y divide-border">
+                    {stories.map((story) => (
+                      <li key={story.id} className="story grid gap-2 py-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <h3 className="min-w-0 text-sm font-semibold wrap-anywhere">{story.title}</h3>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => void dispatch(story)}
+                            disabled={pendingStory !== null}
+                            aria-busy={pendingStory === story.id}
+                          >
+                            <PlayCircle aria-hidden />
+                            Dispatch run
+                          </Button>
+                        </div>
+                        <p className="text-sm text-muted-foreground">{story.description}</p>
+                        <details className="group text-sm">
+                          <summary className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-muted-foreground">
+                            <ChevronDown aria-hidden className="size-3.5 transition-transform group-open:rotate-180" />
+                            Refined story
+                          </summary>
+                          <pre className="payload mt-2" tabIndex={0}>
+                            {story.refinedStory}
+                          </pre>
+                        </details>
+                      </li>
+                    ))}
+                  </ul>
                 )}
-              </Card>
-            ),
-          },
-        ]}
-      />
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader className="border-b border-border pb-4">
+                <CardTitle>
+                  <h2 className="text-base font-semibold">New story</h2>
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="pt-4">
+                <form onSubmit={(event) => void createStory(event)} className="grid grid-cols-1 gap-4">
+                  <div className="grid gap-1.5">
+                    <Label htmlFor="story-title">Title</Label>
+                    <Input ref={titleRef} id="story-title" name="title" minLength={3} maxLength={160} required />
+                  </div>
+                  <div className="grid gap-1.5">
+                    <Label htmlFor="story-description">Description</Label>
+                    <Textarea
+                      id="story-description"
+                      name="description"
+                      rows={4}
+                      minLength={10}
+                      maxLength={10_000}
+                      required
+                      placeholder="Create agent.js exporting deliver(value) and agent.test.js covering it with node --test."
+                    />
+                    <p className="text-xs text-muted-foreground">Name the exact files or modules to create or edit, and the behavior you expect.</p>
+                  </div>
+                  <div className="grid gap-1.5">
+                    <Label htmlFor="story-criteria">Acceptance criteria</Label>
+                    <Textarea
+                      id="story-criteria"
+                      name="acceptanceCriteria"
+                      rows={3}
+                      minLength={3}
+                      maxLength={10_000}
+                      required
+                      placeholder="agent.js exists, agent.test.js passes under node --test, and the security gate reads agent.js without error."
+                    />
+                    <p className="text-xs text-muted-foreground">Write criteria the project gates can verify, and say which artifacts must exist.</p>
+                  </div>
+                  <Button type="submit" disabled={savingStory} className="justify-self-start">
+                    <Plus aria-hidden />
+                    {savingStory ? 'Creating…' : 'Create story'}
+                  </Button>
+                </form>
+              </CardContent>
+            </Card>
+          </div>
+        </TabsContent>
+
+        <TabsContent value="runs">
+          <Card>
+            <CardHeader className="flex-row items-center justify-between border-b border-border pb-4">
+              <CardTitle>
+                <h2 className="text-base font-semibold">Runs</h2>
+              </CardTitle>
+              {runs && <Badge variant="secondary">{runs.length}</Badge>}
+            </CardHeader>
+            <CardContent className="pt-1">
+              {runs === null ? (
+                <div className="grid grid-cols-1 gap-2 py-2">
+                  <Skeleton className="h-10 w-full" />
+                  <Skeleton className="h-10 w-full" />
+                </div>
+              ) : runs.length === 0 ? (
+                <EmptyState title="No runs yet." description="Dispatch a story to start one." icon={<PlayCircle />} />
+              ) : (
+                <div className="run-list divide-y divide-border">
+                  {runs.map((run) => (
+                    <div key={run.id} className="py-3">
+                      <a className="run-link block rounded-md outline-none focus-visible:ring-[3px] focus-visible:ring-ring/45" href={`#/runs/${run.id}`}>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <StatusBadge status={run.status} />
+                          <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">{shortSha(run.commitSha)}</code>
+                          <span className="text-sm text-muted-foreground">{run.branchName}</span>
+                          <span className="text-sm text-muted-foreground">
+                            attempt {run.attempt} of {run.maxAttempts}
+                          </span>
+                          {run.error && <Badge variant="danger">retry or failure recorded</Badge>}
+                          <span className="text-sm text-muted-foreground">{formatDate(run.createdAt)}</span>
+                        </div>
+                      </a>
+                      {run.error && <p className="mt-1.5 text-sm text-destructive">{run.error}</p>}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+      </Tabs>
     </section>
   );
 }

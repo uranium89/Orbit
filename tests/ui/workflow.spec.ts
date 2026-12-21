@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
-import { expectAntdStyled, watchCspViolations } from './antd-style';
+import { expectUiStyled, watchCspViolations } from './ui-style';
 import { createProject, createStory, dispatchStory, expectNoHorizontalOverflow, login, uniqueName, waitForApproval } from './flow';
 
 /** The subset of the API the browser run record keeps: ids, statuses and the exact diff. */
@@ -63,9 +63,9 @@ test('a person can go from login to an approved and merged run', async ({ page, 
   await expect(page.locator('.connection')).toContainText(/live updates|connecting/i);
   await expect(page.getByRole('heading', { name: 'Timeline' })).toBeVisible();
   await waitForApproval(page);
-  // The run page keeps its Ant Design styling (cards, buttons, badges) while the
-  // live evidence stream updates; a blocked CSS-in-JS runtime would fail here.
-  await expectAntdStyled(page, 'run awaiting approval');
+  // The run page keeps its Tailwind styling (cards, buttons, badges) while the
+  // live evidence stream updates; a blocked CSS asset would fail here.
+  await expectUiStyled(page, 'run awaiting approval');
 
   // Evidence is inspectable before approval.
   await expect(page.locator('.gate-list li').filter({ hasText: 'tests' }).locator('.badge')).toHaveText('passed');
@@ -79,10 +79,14 @@ test('a person can go from login to an approved and merged run', async ({ page, 
   await page.getByRole('button', { name: /^Approve commit/ }).click();
   const mergeButton = page.getByRole('button', { name: 'Merge and push approved commit' });
   await expect(mergeButton).toBeVisible();
-  await expect(mergeButton).toBeDisabled();
-  await page.getByRole('checkbox').check();
-  await expect(mergeButton).toBeEnabled();
   await mergeButton.click();
+  const mergeDialog = page.getByRole('dialog', { name: 'Merge this commit?' });
+  await expect(mergeDialog).toBeVisible();
+  const confirmMerge = mergeDialog.getByRole('button', { name: 'Confirm merge' });
+  await expect(confirmMerge).toBeDisabled();
+  await mergeDialog.getByRole('checkbox').check();
+  await expect(confirmMerge).toBeEnabled();
+  await confirmMerge.click();
   await expect(page.locator('.run-meta .badge')).toHaveText('merged', { timeout: 60_000 });
 
   // Retain the browser execution record for the release evidence: the same run

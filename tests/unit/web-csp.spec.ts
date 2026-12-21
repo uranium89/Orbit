@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 /**
  * The browser CSP is served by two independent nginx configurations: the
  * default Compose profile and the production HTTPS ingress. They must stay in
- * sync, and the style relaxation needed by Ant Design's CSS-in-JS runtime must
+ * sync, and the style relaxation needed by Radix inline positioning must
  * never leak into script execution.
  */
 function contentSecurityPolicy(path: string): string {
@@ -34,7 +34,7 @@ describe('browser Content-Security-Policy', () => {
     for (const policy of rest) expect(policy).toBe(first);
   });
 
-  it.each(configurations)('%s keeps scripts strict and only relaxes styles for Ant Design', (path) => {
+  it.each(configurations)('%s keeps scripts strict and only relaxes styles for inline positioning', (path) => {
     const policy = directives(contentSecurityPolicy(path));
 
     expect(policy.get('default-src')).toBe("'self'");

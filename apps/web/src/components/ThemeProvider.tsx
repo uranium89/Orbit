@@ -1,12 +1,9 @@
-import { App as AntApp, ConfigProvider } from 'antd';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 
-import { darkTheme, lightTheme } from '../theme';
 import { applyTheme, readThemePreference, resolveTheme, saveThemePreference, systemTheme, type ResolvedTheme, type ThemePreference } from '../theme-preference';
 import { ThemeContext } from '../theme-context';
 
-const prefersReducedMotion = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
+/** Owns the light/dark/system preference and keeps the document in sync. */
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [preference, setPreferenceState] = useState<ThemePreference>(readThemePreference);
   const [system, setSystem] = useState<ResolvedTheme>(systemTheme);
@@ -30,13 +27,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo(() => ({ preference, resolved, setPreference }), [preference, resolved, setPreference]);
-  const base = resolved === 'dark' ? darkTheme : lightTheme;
 
-  return (
-    <ThemeContext.Provider value={value}>
-      <ConfigProvider theme={{ ...base, token: { ...base.token, motion: !prefersReducedMotion } }}>
-        <AntApp>{children}</AntApp>
-      </ConfigProvider>
-    </ThemeContext.Provider>
-  );
+  return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }

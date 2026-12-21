@@ -41,19 +41,23 @@ export function resolveTheme(preference: ThemePreference, system: ResolvedTheme 
 }
 
 /**
- * Mirrors the resolved theme onto the document so CSS, the browser chrome and
- * `color-scheme` agree with Ant Design, and paints the matching canvas color
- * immediately to avoid a white flash before React renders.
+ * Mirrors the resolved theme onto the document as the `.dark` class and data
+ * attributes. All painting is done by the compiled Tailwind stylesheet, so no
+ * inline style is written here and the browser chrome follows `color-scheme`.
  */
 export function applyTheme(resolved: ResolvedTheme, preference: ThemePreference = resolved): void {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
+  root.classList.toggle('dark', resolved === 'dark');
   root.dataset.theme = resolved;
   root.dataset.themePreference = preference;
-  root.style.colorScheme = resolved;
-  root.style.backgroundColor = resolved === 'dark' ? '#090c11' : '#f5f7fa';
 }
 
+/**
+ * Runs from the bundled entry module before React mounts, so a dark-mode reload
+ * never flashes a light page. It is ordinary `script-src 'self'` code - there is
+ * no inline script tag and no CSP relaxation.
+ */
 export function applyStoredThemeBeforeRender(): void {
   const preference = readThemePreference();
   applyTheme(resolveTheme(preference), preference);

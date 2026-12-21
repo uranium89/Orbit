@@ -1,41 +1,43 @@
 import { expect, test } from '@playwright/test';
 
-import { expectAntdStyled, watchCspViolations } from './antd-style';
 import { createProject, login, uniqueName } from './flow';
+import { expectUiStyled, watchCspViolations } from './ui-style';
 
 /**
- * Visual regression guard for the Ant Design CSS-in-JS runtime.
+ * Visual regression guard for the Tailwind CSS v4 + shadcn/ui presentation.
  *
  * The functional and axe suites assert behavior and semantics; they still pass
- * when CSP blocks every antd style. This suite asserts computed styles and the
- * browser CSP console, so a style-blocking CSP fails on desktop and mobile.
+ * when the stylesheet fails to load. This suite asserts computed styles and the
+ * browser CSP console, so a style-blocking CSP or a missing CSS asset fails on
+ * desktop and mobile.
  */
-test('Ant Design runtime styles apply without CSP violations', async ({ page, isMobile }) => {
+test('Tailwind and Radix styles apply without CSP violations', async ({ page, isMobile }) => {
   const cspViolations = watchCspViolations(page);
 
   await page.goto('/');
-  await expectAntdStyled(page, 'login');
+  await expectUiStyled(page, 'login');
 
-  const emailField = page.locator('.ant-input-affix-wrapper').first();
-  await expect(emailField, 'login: input wrapper height').toHaveCSS('height', '36px');
-  await expect(emailField, 'login: input wrapper radius').toHaveCSS('border-radius', '8px');
+  const emailField = page.getByLabel('Email');
+  await expect(emailField, 'login: input height').toHaveCSS('height', '36px');
+  await expect(emailField, 'login: input radius').toHaveCSS('border-radius', '10px');
 
   await login(page);
-  await expectAntdStyled(page, 'projects');
+  await expectUiStyled(page, 'projects');
 
-  // The dashboard shell itself: a fixed-width sidebar on desktop, an explicit
-  // menu control (no squeezed sidebar) on phones.
+  // The dashboard shell itself: an inset sidebar on desktop, an explicit menu
+  // control on phones.
   if (isMobile) {
     await expect(page.getByRole('button', { name: 'Open navigation menu' })).toBeVisible();
-    await expect(page.locator('.ant-layout-sider')).toHaveCount(0);
+    await expect(page.getByTestId('app-sidebar')).toBeHidden();
   } else {
-    await expect(page.locator('.ant-layout-sider')).toHaveCSS('width', '248px');
-    await expect(page.locator('.ant-layout-sider')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
-    await expect(page.locator('.ant-layout-header')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+    const sidebar = page.getByTestId('app-sidebar');
+    await expect(sidebar).toHaveCSS('width', '248px');
+    await expect(sidebar.locator('> div')).toHaveCSS('border-radius', '16px');
+    await expect(page.locator('header').first()).toHaveCSS('height', '56px');
   }
 
   await createProject(page, uniqueName('Styled project'));
-  await expectAntdStyled(page, 'project');
+  await expectUiStyled(page, 'project');
 
   expect(cspViolations, `the browser blocked styles or other resources:\n${cspViolations.join('\n')}`).toEqual([]);
 });
